@@ -1,8 +1,22 @@
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {getMeadowTerrainHeight as height,getEasternBrookCenterX as stream,OUTER_LANDMARKS} from './worldLayout';
-import type {ProceduralTextureSet} from './textures';
+import {
+  computeTerrainSlopeAngles,
+  getMeadowTerrainHeight as height,
+  getEasternBrookCenterX as stream,
+  isInMeadowWater,
+  OUTER_LANDMARKS,
+} from './worldLayout';
+import type { ProceduralTextureSet } from './textures';
+import {
+  applyFoxPoseToRig,
+  computeFoxPose,
+  createCinematicFoxModel,
+  createFoxAgent,
+  type FoxAgentState,
+  type FoxPose,
+  type FoxRig,
+  stepFoxAgent,
+} from './foxRig';
 
 export function applyScans(tex:ProceduralTextureSet,aniso:number){
   const loader=new T.TextureLoader();
@@ -66,35 +80,84 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
   const flock=Array.from({length:18},()=>{
     const bird=new T.Group(),left=new T.Mesh(wing,feathers),right=left.clone();right.scale.x=-1;bird.add(left,right);group.add(bird);return {bird,left,right};
   });
-  type Fox={body:T.Object3D,mixer:T.AnimationMixer,actions:T.AnimationAction[],mode:number,angle:number,x:number,z:number,r:number};
-  const foxes:Fox[]=[];let disposed=false;
-  new GLTFLoader().load('/valley/fox.glb',data=>{
-    if(disposed)return;
-    for(const [x,z,r] of [[-5,9,2.7],[17,-13,4],[-23,12,6],[22,24,5]]){
-      const body=clone(data.scene);body.scale.setScalar(.009);body.traverse(o=>{o.castShadow=true;o.receiveShadow=true});
-      const mixer=new T.AnimationMixer(body);
-      const actions=['Survey','Walk','Run'].map(n=>mixer.clipAction(data.animations.find(a=>a.name===n)!));
-      group.add(body);foxes.push({body,mixer,actions,mode:-1,angle:0,x,z,r});
-    }
+  type LivingFox = { rig: FoxRig; agent: FoxAgentState; pose: FoxPose };
+  const foxTerritories: ReadonlyArray<[number, number, number, number]> = [
+    [-7.5, 11.5, 6.5, 11],
+    [18.5, -14.0, 9.0, 29],
+    [-23.5, 13.0, 11.5, 47],
+    [22.0, 23.0, 10.5, 63],
+  ];
+  const foxes: LivingFox[] = foxTerritories.map(([fx, fz, radius, fSeed]) => {
+    const rig = createCinematicFoxModel(false);
+    const agent = createFoxAgent(fx, fz, radius, fSeed);
+    rig.group.position.set(agent.x, height(agent.x, agent.z), agent.z);
+    rig.group.rotation.y = agent.yaw;
+    group.add(rig.group);
+    return { rig, agent, pose: computeFoxPose(agent, 0, hero.x, hero.z) };
   });
-  let t=0;
-  return {dispose(){disposed=true;foxes.forEach(f=>f.mixer.stopAllAction())},update(dt:number,quality:string,winter:boolean){
-    t+=dt;time.value=t;
-    field.count=Math.floor(count*(quality==='low'?.22:quality==='medium'?.55:1));grassMat.color.setHex(winter?0x958774:0xffffff);
-    flock.forEach(({bird,left,right},i)=>{
-      const a=t*.17+i*.042+(i>9?3:0),r=19+Math.sin(i*31)*3;
-      bird.position.set(Math.cos(a)*r,7+Math.sin(i*2.2)+Math.sin(a*4)*1.4,Math.sin(a)*r-8);
-      bird.rotation.y=-a;bird.rotation.z=.23;left.rotation.z=Math.sin(t*8+i)*(.38+.34*Math.sin(t+i));right.rotation.z=-left.rotation.z;
-    });
-    for(const f of foxes){
-      const dist=Math.hypot(hero.x-f.body.position.x,hero.z-f.body.position.z);
-      const mode=dist<3.1?2:Math.sin(t*.64+f.x)>.58?0:1;
-      if(mode!==f.mode){f.actions[f.mode]?.fadeOut(.22);f.actions[mode].reset().fadeIn(.22).play();f.mode=mode}
-      f.angle+=dt*[0,.87,3.5][mode]/f.r;
-      const x=f.x+Math.cos(f.angle)*f.r,z=f.z+Math.sin(f.angle)*f.r;
-      f.body.position.set(x,height(x,z),z);f.body.rotation.y=-f.angle;f.mixer.update(dt);
-    }
-  }};
+
+  const isFoxBlocked = (x: number, z: number): boolean => {
+    if (Math.abs(x) > 56 || Math.abs(z) > 54) return true;
+    if (isInMeadowWater(x, z)) return true;
+    // Keep foxes politely clear of the central farmhouse porch & garden beds
+    if (x > -6.5 && x < 4.5 && z > -9.5 && z < 4.5) return true;
+    // Avoid Mila's & Pukhlya's cottage footprints
+    if (Math.hypot(x + 9.8, z - 0.5) < 3.6 || Math.hypot(x - 13.8, z + 6.5) < 4.2) return true;
+    return false;
+  };
+
+  let prevHeroX = hero.x;
+  let prevHeroZ = hero.z;
+  let prevWinter: boolean | null = null;
+  const slopeScratch = { forwardSlopePitch: 0, lateralRoll: 0 };
+
+  let t = 0;
+  return {
+    dispose() {
+      // Scene traversal disposes meshes & materials cleanly
+    },
+    update(dt: number, quality: string, winter: boolean) {
+      t += dt;
+      time.value = t;
+      field.count = Math.floor(count * (quality === 'low' ? 0.22 : quality === 'medium' ? 0.55 : 1));
+      grassMat.color.setHex(winter ? 0x958774 : 0xffffff);
+
+      const safeDt = Math.max(0.001, Math.min(dt, 0.1));
+      const heroSpeed = Math.hypot(hero.x - prevHeroX, hero.z - prevHeroZ) / safeDt;
+      prevHeroX = hero.x;
+      prevHeroZ = hero.z;
+
+      if (prevWinter !== winter) {
+        prevWinter = winter;
+        for (let fi = 0; fi < foxes.length; fi++) {
+          const mats = foxes[fi].rig.furMaterials;
+          if (mats[0]) mats[0].color.setHex(winter ? 0xf7eae0 : 0xffffff);
+          if (mats[1]) mats[1].color.setHex(winter ? 0xd26a32 : 0xc2541f);
+        }
+      }
+
+      flock.forEach(({ bird, left, right }, i) => {
+        const a = t * 0.17 + i * 0.042 + (i > 9 ? 3 : 0);
+        const r = 19 + Math.sin(i * 31) * 3;
+        bird.position.set(Math.cos(a) * r, 7 + Math.sin(i * 2.2) + Math.sin(a * 4) * 1.4, Math.sin(a) * r - 8);
+        bird.rotation.y = -a;
+        bird.rotation.z = 0.23;
+        left.rotation.z = Math.sin(t * 8 + i) * (0.38 + 0.34 * Math.sin(t + i));
+        right.rotation.z = -left.rotation.z;
+      });
+
+      for (let fi = 0; fi < foxes.length; fi++) {
+        const f = foxes[fi];
+        stepFoxAgent(f.agent, dt, t, hero.x, hero.z, heroSpeed, isFoxBlocked);
+        computeFoxPose(f.agent, t, hero.x, hero.z, f.pose);
+        const groundY = height(f.agent.x, f.agent.z);
+        f.rig.group.position.set(f.agent.x, groundY, f.agent.z);
+        f.rig.group.rotation.y = f.agent.yaw;
+        const sl = computeTerrainSlopeAngles(f.agent.x, f.agent.z, f.agent.yaw, 0.35, slopeScratch);
+        applyFoxPoseToRig(f.rig, f.pose, sl.forwardSlopePitch, sl.lateralRoll, dt);
+      }
+    },
+  };
 }
 
 export function movingWater(material:T.MeshPhysicalMaterial,clock:{value:number}){

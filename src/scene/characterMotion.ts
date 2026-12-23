@@ -29,8 +29,17 @@ export interface GaitPose {
   elbowBendR: number;
   elbowOutL: number;
   elbowOutR: number;
+  forearmRollL: number;
+  forearmRollR: number;
   wristPitchL: number;
   wristPitchR: number;
+  wristYawL: number;
+  wristYawR: number;
+  wristRollL: number;
+  wristRollR: number;
+  thumbCurlL: number;
+  thumbCurlR: number;
+  weightShiftX: number;
   fingerCurlL: number;
   fingerCurlR: number;
   fingerWave0: number;
@@ -237,54 +246,65 @@ export function computeGaitProfile(
   const c = Math.cos(phase);
   const doubleStep = s * s;
 
-  const idleBreath = Math.sin(elapsed * 2.1);
-  const idleMicroSway = Math.sin(elapsed * 1.15);
+  const rawBreath = Math.sin(elapsed * 1.85);
+  const idleBreath = rawBreath >= 0 ? Math.pow(rawBreath, 0.85) : -Math.pow(-rawBreath, 1.15);
+  const idleMicroSway = Math.sin(elapsed * 0.92) * 0.65 + Math.sin(elapsed * 0.43 + 1.1) * 0.35;
+  const idleWeightWave = Math.sin(elapsed * 0.58) * 0.72 + Math.sin(elapsed * 0.31 + 2.2) * 0.28;
+  const weightShiftX = (1 - moveBlend) * idleWeightWave * 0.024;
   const decelSettle = moveBlend > 0.02 && moveBlend < 0.35 ? (0.35 - moveBlend) * 0.14 : 0;
 
   const bobAmp = isGrounded ? (0.036 + runBlend * 0.035) * moveBlend : 0;
   let bobY = isGrounded
-    ? bobAmp * (doubleStep - 0.35) + (1 - moveBlend) * idleBreath * 0.016 - impact * 0.14
+    ? bobAmp * (doubleStep - 0.35) + (1 - moveBlend) * idleBreath * 0.014 - impact * 0.14
     : 0.015;
 
   const turnBank = Math.max(-0.22, Math.min(0.22, turnVelocity * 0.05)) * Math.max(0.25, moveBlend);
   let bodyPitchX = impact * 0.08;
-  let bodyRollZ = -turnBank * (0.42 + runBlend * 0.24);
-  let hipDropZ = s * (0.036 + runBlend * 0.025) * moveBlend + turnBank * 0.38;
-  let pelvisTwistY = s * (0.095 + runBlend * 0.065) * moveBlend - turnBank * 0.24;
-  let chestTwistY = -s * (0.115 + runBlend * 0.08) * moveBlend + turnBank * 0.18;
+  let bodyRollZ = -turnBank * (0.42 + runBlend * 0.24) + (1 - moveBlend) * idleWeightWave * 0.016;
+  let hipDropZ = s * (0.036 + runBlend * 0.025) * moveBlend + turnBank * 0.38 + (1 - moveBlend) * idleWeightWave * 0.032;
+  let pelvisTwistY = s * (0.095 + runBlend * 0.065) * moveBlend - turnBank * 0.24 + (1 - moveBlend) * idleWeightWave * 0.035;
+  let chestTwistY = -s * (0.115 + runBlend * 0.08) * moveBlend + turnBank * 0.18 - (1 - moveBlend) * idleWeightWave * 0.030;
   let chestLeanX =
     (0.055 + runBlend * 0.145) * moveBlend +
     (1 - moveBlend) * idleBreath * 0.014 +
     impact * 0.16 -
     decelSettle * 0.35;
   let spinePitchX = (0.03 + runBlend * 0.08) * moveBlend + (1 - moveBlend) * idleBreath * 0.018 + impact * 0.11;
-  let spineTwistY = -s * (0.068 + runBlend * 0.045) * moveBlend;
-  let spineRollZ = -s * (0.025 + runBlend * 0.022) * moveBlend - turnBank * 0.34;
-  let clavicleLiftL = (1 - moveBlend) * idleBreath * 0.018 + runBlend * 0.035 + impact * 0.06;
-  let clavicleLiftR = (1 - moveBlend) * idleBreath * 0.018 + runBlend * 0.035 + impact * 0.06;
+  let spineTwistY = -s * (0.068 + runBlend * 0.045) * moveBlend - (1 - moveBlend) * idleWeightWave * 0.022;
+  let spineRollZ = -s * (0.025 + runBlend * 0.022) * moveBlend - turnBank * 0.34 - (1 - moveBlend) * idleWeightWave * 0.028;
+  let clavicleLiftL = (1 - moveBlend) * (idleBreath * 0.018 - idleWeightWave * 0.012) + runBlend * 0.035 + impact * 0.06;
+  let clavicleLiftR = (1 - moveBlend) * (idleBreath * 0.018 + idleWeightWave * 0.012) + runBlend * 0.035 + impact * 0.06;
   let clavicleSwingL = s * (0.065 + runBlend * 0.055) * moveBlend;
   let clavicleSwingR = -s * (0.065 + runBlend * 0.055) * moveBlend;
   let neckTwistY = turnBank * 1.25;
-  let headPitchX = -chestLeanX * 0.65 + (1 - moveBlend) * idleBreath * 0.018;
-  let headTurnY = turnBank * 1.65;
-  let headTiltZ = -turnBank * 0.48 + (1 - moveBlend) * idleMicroSway * 0.025;
+  let headPitchX = -chestLeanX * 0.65 + (1 - moveBlend) * (idleBreath * 0.016 + Math.sin(elapsed * 0.67) * 0.018);
+  let headTurnY = turnBank * 1.65 + (1 - moveBlend) * Math.sin(elapsed * 0.48 + 0.6) * 0.055;
+  let headTiltZ = -turnBank * 0.48 + (1 - moveBlend) * (idleMicroSway * 0.028 - idleWeightWave * 0.016);
   let hatTiltX = -0.06 - runBlend * 0.075 - (isGrounded ? 0 : 0.08) + Math.sin(elapsed * 2.4) * 0.012 + impact * 0.09;
 
+  // Natural human pendulum arm swing with subtle forearm follow-through lag & organic idle asymmetry
+  const sLag = Math.sin(phase - 0.52);
   const armAmp = (0.42 + runBlend * 0.34) * moveBlend;
-  let shoulderSwingL = s * armAmp + (1 - moveBlend) * idleMicroSway * 0.035;
-  let shoulderSwingR = -s * armAmp - (1 - moveBlend) * idleMicroSway * 0.035;
-  let shoulderAbductL = (1 - moveBlend) * 0.04 + runBlend * 0.08 + impact * 0.18;
-  let shoulderAbductR = -((1 - moveBlend) * 0.04 + runBlend * 0.08 + impact * 0.18);
+  const idleHandFidgetL = (1 - moveBlend) * (Math.sin(elapsed * 0.78 + 0.4) * 0.045 + Math.sin(elapsed * 1.52) * 0.02);
+  const idleHandFidgetR = (1 - moveBlend) * (Math.sin(elapsed * 0.66 + 1.9) * 0.035);
+  let shoulderSwingL = s * armAmp + idleHandFidgetL;
+  let shoulderSwingR = -s * armAmp + idleHandFidgetR;
+  let shoulderAbductL = (1 - moveBlend) * (0.05 + idleBreath * 0.012) + runBlend * 0.08 + impact * 0.18;
+  let shoulderAbductR = -((1 - moveBlend) * (0.05 + idleBreath * 0.012) + runBlend * 0.08 + impact * 0.18);
   let elbowOutL = 0.05 + runBlend * 0.14;
   let elbowOutR = -(0.05 + runBlend * 0.14);
 
   const baseElbow = 0.24 + moveBlend * 0.22 + runBlend * 0.52 + impact * 0.24;
   let elbowBendL = isGrounded
-    ? baseElbow + Math.max(0, s) * (0.28 + runBlend * 0.25) * moveBlend
+    ? baseElbow + (1 - moveBlend) * (0.04 + Math.sin(elapsed * 0.85) * 0.035) + Math.max(0, sLag) * (0.30 + runBlend * 0.26) * moveBlend
     : 0.68;
   let elbowBendR = isGrounded
-    ? baseElbow + Math.max(0, -s) * (0.28 + runBlend * 0.25) * moveBlend
+    ? baseElbow + (1 - moveBlend) * (0.09 + Math.sin(elapsed * 0.72 + 1.2) * 0.028) + Math.max(0, -sLag) * (0.30 + runBlend * 0.26) * moveBlend
     : 0.62;
+
+  // Forearm pronation/supination (natural inward palm turn in walk/idle, expressive open roll on gestures)
+  let forearmRollL = (1 - moveBlend) * (0.14 + Math.sin(elapsed * 0.88) * 0.07) + (-sLag * 0.16 + runBlend * 0.22) * moveBlend;
+  let forearmRollR = -((1 - moveBlend) * (0.12 + Math.sin(elapsed * 0.74 + 1.1) * 0.06) + (sLag * 0.16 + runBlend * 0.22) * moveBlend);
 
   if (!isGrounded && actionMode === 'none') {
     shoulderSwingL = -0.68;
@@ -295,16 +315,22 @@ export function computeGaitProfile(
     clavicleLiftR = 0.16;
   }
 
-  let wristPitchL = -c * (0.12 + runBlend * 0.14) * moveBlend;
-  let wristPitchR = c * (0.12 + runBlend * 0.14) * moveBlend;
+  let wristPitchL = -c * (0.13 + runBlend * 0.14) * moveBlend + (1 - moveBlend) * Math.sin(elapsed * 1.05 + 0.3) * 0.065;
+  let wristPitchR = c * (0.13 + runBlend * 0.14) * moveBlend + (1 - moveBlend) * Math.sin(elapsed * 0.92 + 1.6) * 0.05;
+  let wristYawL = (1 - moveBlend) * Math.sin(elapsed * 0.74) * 0.06 - sLag * 0.08 * moveBlend;
+  let wristYawR = (1 - moveBlend) * Math.sin(elapsed * 0.68 + 1.4) * 0.05 + sLag * 0.08 * moveBlend;
+  let wristRollL = (1 - moveBlend) * Math.cos(elapsed * 0.86) * 0.06 + c * 0.07 * moveBlend;
+  let wristRollR = (1 - moveBlend) * Math.cos(elapsed * 0.78 + 1.5) * 0.05 - c * 0.07 * moveBlend;
+  let thumbCurlL = 0.34 + (1 - moveBlend) * Math.sin(elapsed * 1.1) * 0.05 + runBlend * 0.32;
+  let thumbCurlR = 0.42 + runBlend * 0.28;
 
   let fingerCurlL = 0.28 + (1 - moveBlend) * 0.08 * (0.5 + 0.5 * idleBreath) + runBlend * 0.42;
   let fingerCurlR = 0.36 + runBlend * 0.38;
-  const fingerWaveBase = (1 - moveBlend) * 0.06;
-  let fingerWave0 = Math.sin(elapsed * 2.0) * fingerWaveBase;
-  let fingerWave1 = Math.sin(elapsed * 2.0 + 0.45) * fingerWaveBase;
-  let fingerWave2 = Math.sin(elapsed * 2.0 + 0.9) * fingerWaveBase;
-  let fingerWave3 = Math.sin(elapsed * 2.0 + 1.35) * fingerWaveBase;
+  const fingerWaveBase = (1 - moveBlend) * 0.075;
+  let fingerWave0 = Math.sin(elapsed * 1.45) * fingerWaveBase;
+  let fingerWave1 = Math.sin(elapsed * 1.45 + 0.45) * fingerWaveBase;
+  let fingerWave2 = Math.sin(elapsed * 1.45 + 0.9) * fingerWaveBase;
+  let fingerWave3 = Math.sin(elapsed * 1.45 + 1.35) * fingerWaveBase;
 
   const legAmp = (0.54 + runBlend * 0.32) * moveBlend;
   let thighSwingL = isGrounded ? -s * legAmp - impact * 0.22 : -0.36;
@@ -533,8 +559,17 @@ export function computeGaitProfile(
     out.elbowBendR = elbowBendR;
     out.elbowOutL = elbowOutL;
     out.elbowOutR = elbowOutR;
+    out.forearmRollL = forearmRollL;
+    out.forearmRollR = forearmRollR;
     out.wristPitchL = wristPitchL;
     out.wristPitchR = wristPitchR;
+    out.wristYawL = wristYawL;
+    out.wristYawR = wristYawR;
+    out.wristRollL = wristRollL;
+    out.wristRollR = wristRollR;
+    out.thumbCurlL = thumbCurlL;
+    out.thumbCurlR = thumbCurlR;
+    out.weightShiftX = weightShiftX;
     out.fingerCurlL = fingerCurlL;
     out.fingerCurlR = fingerCurlR;
     out.fingerWave0 = fingerWave0;
@@ -587,8 +622,17 @@ export function computeGaitProfile(
     elbowBendR,
     elbowOutL,
     elbowOutR,
+    forearmRollL,
+    forearmRollR,
     wristPitchL,
     wristPitchR,
+    wristYawL,
+    wristYawR,
+    wristRollL,
+    wristRollR,
+    thumbCurlL,
+    thumbCurlR,
+    weightShiftX,
     fingerCurlL,
     fingerCurlR,
     fingerWave0,
@@ -785,10 +829,22 @@ export interface NpcDialogueExpression {
   browLift: number;
   headNodX: number;
   gesturePulse: number;
+  armLiftX: number;
+  armSpreadZ: number;
+  forearmBendX: number;
+  forearmSupinateY: number;
+  wristPitchX: number;
+  wristRollZ: number;
+  fingerOpen: number;
+  torsoLeanX: number;
+  torsoTurnY: number;
+  headTiltZ: number;
 }
 
 /**
- * Deterministic multi-harmonic syllable & brow/head-nod cadence for NPCs actively speaking in DialogueModal.
+ * Natural multi-phrase conversational kinematics & expressive hand articulation for speaking humans:
+ * Blends incommensurate speech phrasing rhythms so arm elevation, forearm supination (open-palm offer),
+ * wrist follow-through, cascading finger opening, torso engagement, and head accents read like a living person.
  */
 export function computeNpcDialogueExpression(
   elapsed: number,
@@ -797,25 +853,67 @@ export function computeNpcDialogueExpression(
   out?: NpcDialogueExpression
 ): NpcDialogueExpression {
   const active = isSpeaking ? 1 : 0;
+  const t = elapsed + phaseOffset;
+
+  // Speech phrase envelope (natural pauses between sentences instead of nonstop flapping)
+  const phraseEnv = active ? clamp01(0.68 + 0.55 * Math.sin(t * 1.15) + 0.30 * Math.cos(t * 0.57 + 0.9)) : 0;
   const syllable = active
-    ? Math.max(
-        0,
-        Math.sin((elapsed + phaseOffset) * 11.2) * 0.55 +
-          Math.sin((elapsed + phaseOffset) * 16.8) * 0.45
-      )
+    ? Math.max(0, Math.sin(t * 11.2) * 0.55 + Math.sin(t * 16.8) * 0.45) * (0.45 + 0.55 * phraseEnv)
     : 0;
   const jawOpen = 0.014 + syllable * 0.21;
-  const browLift = active * (0.006 + Math.max(0, Math.sin(elapsed * 3.4 + phaseOffset)) * 0.009);
-  const headNodX = active * Math.sin(elapsed * 4.1 + phaseOffset) * 0.065;
-  const gesturePulse = active * (0.5 + 0.5 * Math.sin(elapsed * 2.8 + phaseOffset));
+  const browLift = active * (0.002 + Math.max(0, Math.sin(t * 3.1)) * 0.004 * phraseEnv);
+  const headNodX = active * (Math.sin(t * 3.6) * 0.048 + Math.sin(t * 1.45) * 0.025) * phraseEnv;
+  const gesturePulse = active * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.45 + Math.sin(t * 0.85) * 0.8))) * phraseEnv;
+
+  // Layered non-repetitive conversational hand & forearm articulation
+  const beatPrimary = Math.sin(t * 2.35 + 0.4) * 0.65 + Math.sin(t * 1.28 + 1.8) * 0.35;
+  const beatLag = Math.sin(t * 2.35 - 0.35) * 0.65 + Math.sin(t * 1.28 + 1.1) * 0.35;
+  const openOffer = active * clamp01(0.5 + 0.5 * beatPrimary) * phraseEnv;
+
+  const armLiftX = active * (0.28 + 0.36 * openOffer + Math.max(0, beatPrimary) * 0.14);
+  const armSpreadZ = active * (0.12 + 0.18 * openOffer);
+  const forearmBendX = active * (0.42 + 0.34 * openOffer + beatLag * 0.10);
+  // Natural human palm-up/open supination during explanation
+  const forearmSupinateY = active * (0.45 + 0.42 * openOffer);
+  const wristPitchX = active * (0.12 * beatLag - 0.14 * openOffer);
+  const wristRollZ = active * (0.16 * beatLag + 0.10 * openOffer);
+  const fingerOpen = active * clamp01(0.35 + 0.55 * openOffer);
+  const torsoLeanX = active * (0.045 + 0.03 * openOffer);
+  const torsoTurnY = active * (Math.sin(t * 0.95) * 0.09 * phraseEnv);
+  const headTiltZ = active * (Math.sin(t * 1.35 + 0.5) * 0.075 * phraseEnv);
 
   if (out) {
     out.jawOpen = jawOpen;
     out.browLift = browLift;
     out.headNodX = headNodX;
     out.gesturePulse = gesturePulse;
+    out.armLiftX = armLiftX;
+    out.armSpreadZ = armSpreadZ;
+    out.forearmBendX = forearmBendX;
+    out.forearmSupinateY = forearmSupinateY;
+    out.wristPitchX = wristPitchX;
+    out.wristRollZ = wristRollZ;
+    out.fingerOpen = fingerOpen;
+    out.torsoLeanX = torsoLeanX;
+    out.torsoTurnY = torsoTurnY;
+    out.headTiltZ = headTiltZ;
     return out;
   }
-  return { jawOpen, browLift, headNodX, gesturePulse };
+  return {
+    jawOpen,
+    browLift,
+    headNodX,
+    gesturePulse,
+    armLiftX,
+    armSpreadZ,
+    forearmBendX,
+    forearmSupinateY,
+    wristPitchX,
+    wristRollZ,
+    fingerOpen,
+    torsoLeanX,
+    torsoTurnY,
+    headTiltZ,
+  };
 }
 

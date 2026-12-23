@@ -1,4 +1,5 @@
 import { applyScans, livingValley, movingWater, simplifyLighting } from './livingValley';
+import { BROW_BASE_Y } from './humanoid';
 import { trailGarden } from './trailGarden';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -252,12 +253,7 @@ const _gaitPoseOut = computeGaitProfile(0, 0, 0, 0, true);
 const _facePoseOut = computeFacialExpression(0, false, false, 0, 0, 'none');
 const _beeCoordsOut = { x: 0, y: 0, z: 0, yaw: 0 };
 const _fingerWaves = [0, 0, 0, 0];
-const _npcExprOut: NpcDialogueExpression = {
-  jawOpen: 0.014,
-  browLift: 0,
-  headNodX: 0,
-  gesturePulse: 0,
-};
+const _npcExprOut: NpcDialogueExpression = computeNpcDialogueExpression(0, false, 0);
 const _spoutWorldPos = new THREE.Vector3();
 
 const DreadPostShader = {
@@ -2314,19 +2310,19 @@ export function mountSilentFarmScene(
     garr.lipSeam.morphTargetInfluences![0]=amount;
   }
   function updateLanternGrip() {
-    const hung=garr.caneGripGroup.visible;
-    const mount=hung?garr.pelvisGroup:garr.rightHandPivot;
-    if(garr.lanternPivot.parent!==mount){
+    const hung = garr.caneGripGroup.visible;
+    const mount = hung ? garr.pelvisGroup : garr.rightHandPivot;
+    if (garr.lanternPivot.parent !== mount) {
       mount.add(garr.lanternPivot);
-      if(hung) garr.lanternPivot.position.set(.315,.575,.06);
-      else garr.lanternPivot.position.set(-.027,-.069,0);
+      if (hung) garr.lanternPivot.position.set(0.185, 0.96, 0.03);
+      else garr.lanternPivot.position.set(-0.016, -0.098, 0.006);
     }
-    for(let i=0;i<4;i++){
-      garr.rightFingers[i].rotation.x=hung?.56:.69;
-      garr.rightDistalFingers[i].rotation.x=hung?1.56:1.77;
-      if(garr.slingshotGroup.visible){
-        garr.leftFingers[i].rotation.x=.56;
-        garr.leftDistalFingers[i].rotation.x=1.56;
+    for (let i = 0; i < 4; i++) {
+      garr.rightFingers[i].rotation.x = hung ? 0.56 + i * 0.05 : 0.72 + i * 0.04;
+      garr.rightDistalFingers[i].rotation.x = hung ? 1.12 : 1.38;
+      if (garr.slingshotGroup.visible) {
+        garr.leftFingers[i].rotation.x = 0.58 + i * 0.04;
+        garr.leftDistalFingers[i].rotation.x = 1.24;
       }
     }
   }
@@ -4054,21 +4050,37 @@ export function mountSilentFarmScene(
           -0.45,
           0.45
         );
-        host.bodyPivot.position.y = hostBreath * 0.012;
-        host.torsoPivot.rotation.x = hostBreath * 0.022;
+        host.bodyPivot.position.y = hostBreath * 0.010;
+        host.torsoPivot.rotation.x = hostBreath * 0.020 + hostExpr.torsoLeanX;
+        host.torsoPivot.rotation.y = hostExpr.torsoTurnY;
         host.skirtPivot.rotation.z = Math.sin(elapsed * 1.15) * 0.02;
         host.neckPivot.rotation.y = hostGazeYaw * 0.35;
         host.headPivot.rotation.y = hostGazeYaw * 0.65;
         host.headPivot.rotation.x = Math.sin(elapsed * 0.9) * 0.02 + hostExpr.headNodX;
+        host.headPivot.rotation.z = hostExpr.headTiltZ;
         host.leftEyeGroup.rotation.y = THREE.MathUtils.clamp(hostGazeYaw * 0.4, -0.22, 0.22);
         host.rightEyeGroup.rotation.y = host.leftEyeGroup.rotation.y;
-        host.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, hostBlink);
-        host.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, hostBlink);
-      host.leftLowerLid.rotation.x=host.rightLowerLid.rotation.x=.34-.12*hostBlink;
+        host.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, hostBlink);
+        host.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, hostBlink);
+        host.leftLowerLid.rotation.x = host.rightLowerLid.rotation.x = 0.34 - 0.14 * hostBlink;
         host.mouthJawPivot.rotation.x = hostExpr.jawOpen;
-        host.leftArmGroup.rotation.x = -0.14 + hostExpr.gesturePulse * 0.18;
-        host.leftForearmPivot.rotation.x = -0.28 - hostExpr.gesturePulse * 0.22;
-        host.leftHandPivot.rotation.z = Math.sin(elapsed * 1.2) * 0.05 + hostExpr.gesturePulse * 0.12;
+        host.leftArmGroup.rotation.x = -0.14 - hostExpr.armLiftX;
+        host.leftArmGroup.rotation.z = -0.05 - hostExpr.armSpreadZ;
+        host.leftForearmPivot.rotation.set(
+          -0.24 - hostExpr.forearmBendX,
+          hostExpr.forearmSupinateY,
+          0.04 + hostExpr.armSpreadZ * 0.3,
+        );
+        host.leftHandPivot.rotation.set(
+          hostExpr.wristPitchX,
+          hostExpr.forearmSupinateY * 0.22,
+          Math.sin(elapsed * 1.2) * 0.04 + hostExpr.wristRollZ,
+        );
+        for (let fi = 0; fi < host.leftFingerJoints.length; fi++) {
+          const openCurl = Math.max(0.06, 0.28 + fi * 0.08 - hostExpr.fingerOpen * 0.24);
+          host.leftFingerJoints[fi].rotation.x = openCurl;
+          if (host.leftDistalFingers?.[fi]) host.leftDistalFingers[fi].rotation.x = openCurl * 0.78;
+        }
       }
 
       if (isPukhlya || isCellar) {
@@ -4435,50 +4447,55 @@ export function mountSilentFarmScene(
       garr.hipCaneGroup.visible = simState.protagonist !== 'mila';
 
       const camX = 1.52 + Math.sin(elapsed * 0.28) * 0.34 + pointerNdc.x * 0.4;
-      const camY = 2.05 + pointerNdc.y * 0.2;
+      const camY = 1.98 + pointerNdc.y * 0.2;
       const camZ = 4.95 + Math.cos(elapsed * 0.22) * 0.14;
       camera.position.lerp(_v1.set(camX, camY, camZ), 1 - Math.exp(-3.5 * dt));
-      controls.target.lerp(_v2.set(-0.68, 0.96, 1.88), 1 - Math.exp(-4 * dt));
+      controls.target.lerp(_v2.set(-0.62, 1.18, 1.88), 1 - Math.exp(-4 * dt));
       controls.update();
 
       const idleGait = computeGaitProfile(0, 0, 0, elapsed, true, 'none', 0, _gaitPoseOut);
       const idleFace = computeFacialExpression(elapsed, false, false, 0, 0, 'none', _facePoseOut);
       garr.group.position.set(0, 0, 2.0);
       garr.group.rotation.y = 0.26;
-      garr.bodyPivot.position.y = idleGait.bobY;
-      garr.bodyPivot.rotation.set(0, 0, 0);
-      garr.torsoPivot.rotation.x = idleGait.chestLeanX;
+      garr.bodyPivot.position.set(idleGait.weightShiftX, idleGait.bobY, 0);
+      garr.bodyPivot.rotation.set(0, 0, idleGait.bodyRollZ);
+      garr.pelvisGroup.rotation.set(0, idleGait.pelvisTwistY, idleGait.hipDropZ);
+      garr.torsoPivot.rotation.set(idleGait.chestLeanX, idleGait.chestTwistY, 0);
       garr.spineUpperPivot.rotation.set(idleGait.spinePitchX, idleGait.spineTwistY, idleGait.spineRollZ);
       garr.leftClaviclePivot.rotation.set(0, idleGait.clavicleSwingL, -idleGait.clavicleLiftL);
       garr.rightClaviclePivot.rotation.set(0, idleGait.clavicleSwingR, idleGait.clavicleLiftR);
       garr.neckPivot.rotation.y = THREE.MathUtils.damp(garr.neckPivot.rotation.y, pointerNdc.x * 0.14, 5, dt);
-      garr.headPivot.rotation.y = THREE.MathUtils.damp(garr.headPivot.rotation.y, pointerNdc.x * 0.26, 6, dt);
-      garr.headPivot.rotation.x = THREE.MathUtils.damp(garr.headPivot.rotation.x, -pointerNdc.y * 0.16, 6, dt);
+      garr.headPivot.rotation.y = THREE.MathUtils.damp(garr.headPivot.rotation.y, pointerNdc.x * 0.26 + idleGait.headTurnY, 6, dt);
+      garr.headPivot.rotation.x = THREE.MathUtils.damp(garr.headPivot.rotation.x, -pointerNdc.y * 0.16 + idleGait.headPitchX, 6, dt);
+      garr.headPivot.rotation.z = idleGait.headTiltZ;
       garr.hatPivot.rotation.x = idleGait.hatTiltX;
       garr.coatTailPivot.rotation.x = idleGait.coatTailX;
-      garr.leftEyeGroup.rotation.y = THREE.MathUtils.clamp(pointerNdc.x * 0.22, -0.24, 0.24);
+      garr.leftEyeGroup.rotation.y = THREE.MathUtils.clamp(pointerNdc.x * 0.22 + idleFace.eyeSaccadeY * 0.35, -0.24, 0.24);
       garr.rightEyeGroup.rotation.y = garr.leftEyeGroup.rotation.y;
-      garr.leftEyeGroup.rotation.x = THREE.MathUtils.clamp(-pointerNdc.y * 0.14, -0.15, 0.15);
+      garr.leftEyeGroup.rotation.x = THREE.MathUtils.clamp(-pointerNdc.y * 0.14 + idleFace.eyeSaccadeX * 0.35, -0.15, 0.15);
       garr.rightEyeGroup.rotation.x = garr.leftEyeGroup.rotation.x;
-      garr.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-.42,.31, garrBlink);
-      garr.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-.42,.31, garrBlink);
-      garr.leftLowerLid.rotation.x = THREE.MathUtils.lerp(.34,.24, garrBlink);
-      garr.rightLowerLid.rotation.x = THREE.MathUtils.lerp(.34,.24, garrBlink);
+      garr.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, garrBlink);
+      garr.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, garrBlink);
+      garr.leftLowerLid.rotation.x = THREE.MathUtils.lerp(0.34, 0.20, garrBlink);
+      garr.rightLowerLid.rotation.x = THREE.MathUtils.lerp(0.34, 0.20, garrBlink);
       garr.leftBrow.rotation.z = Math.PI / 2 + idleFace.browTilt;
       garr.rightBrow.rotation.z = Math.PI / 2 - idleFace.browTilt;
-      garr.leftBrow.position.y = 0.082 + idleFace.browLift;
-      garr.rightBrow.position.y = 0.082 + idleFace.browLift;
+      garr.leftBrow.position.y = BROW_BASE_Y.garr + idleFace.browLift * 0.36;
+      garr.rightBrow.position.y = BROW_BASE_Y.garr + idleFace.browLift * 0.36;
       garr.jawPivot.rotation.x = idleFace.jawOpen;
       animateSmile(idleFace.mouthSmile);
       garr.leftArmPivot.rotation.set(idleGait.shoulderSwingL, 0, -idleGait.shoulderAbductL);
-      garr.rightArmPivot.rotation.set(idleGait.shoulderSwingR, 0, -idleGait.shoulderAbductR+.083);
-      garr.leftForearmPivot.rotation.set(-0.26, 0, -idleGait.elbowOutL);
-      garr.rightForearmPivot.rotation.set(-0.34, 0, -idleGait.elbowOutR);
+      garr.rightArmPivot.rotation.set(idleGait.shoulderSwingR, 0, -idleGait.shoulderAbductR);
+      garr.leftForearmPivot.rotation.set(-idleGait.elbowBendL, idleGait.forearmRollL, -idleGait.elbowOutL);
+      garr.rightForearmPivot.rotation.set(-idleGait.elbowBendR, idleGait.forearmRollR, -idleGait.elbowOutR);
+      garr.leftHandPivot.rotation.set(idleGait.wristPitchL, idleGait.wristYawL, idleGait.wristRollL);
+      garr.rightHandPivot.rotation.set(idleGait.wristPitchR, idleGait.wristYawR, idleGait.wristRollR);
       for (let fi = 0; fi < garr.leftFingers.length; fi++) {
-        const fRot = 0.24 + fi * 0.06 + Math.sin(elapsed * 1.7 + fi * 0.35) * 0.05;
+        const fRot = 0.22 + fi * 0.085 + Math.sin(elapsed * 1.45 + fi * 0.42) * 0.055;
         garr.leftFingers[fi].rotation.x = fRot;
-        garr.leftDistalFingers[fi].rotation.x = fRot * 0.78;
+        garr.leftDistalFingers[fi].rotation.x = fRot * 0.80;
       }
+      garr.leftThumb.rotation.x = idleGait.thumbCurlL;
       garr.leftLegPivot.rotation.x = 0;
       garr.rightLegPivot.rotation.x = 0;
       garr.leftKneePivot.rotation.x = 0.04;
@@ -4713,6 +4730,7 @@ export function mountSilentFarmScene(
       garr.caneGripGroup.visible = activeActionMode === 'fence_lunge';
       garr.hipCaneGroup.visible = simState.protagonist !== 'mila' && activeActionMode !== 'fence_lunge';
 
+      garr.bodyPivot.position.x = THREE.MathUtils.damp(garr.bodyPivot.position.x, gait.weightShiftX, 10, dt);
       garr.bodyPivot.position.y = THREE.MathUtils.damp(garr.bodyPivot.position.y, gait.bobY, 14, dt);
       garr.bodyPivot.rotation.x = THREE.MathUtils.damp(garr.bodyPivot.rotation.x, gait.bodyPitchX, 10, dt);
       garr.bodyPivot.rotation.z = THREE.MathUtils.damp(garr.bodyPivot.rotation.z, gait.bodyRollZ, 12, dt);
@@ -4735,28 +4753,59 @@ export function mountSilentFarmScene(
       garr.hatPivot.rotation.x = THREE.MathUtils.damp(garr.hatPivot.rotation.x, gait.hatTiltX, 10, dt);
       garr.coatTailPivot.rotation.x = THREE.MathUtils.damp(garr.coatTailPivot.rotation.x, gait.coatTailX, 10, dt);
 
-      const leftShoulderGoal = gait.shoulderSwingL - reachAlpha * 0.92;
+      const garrInDialogue = !isMoving && activeActionMode === 'none' && speakingNpcId !== null;
+      const garrDialogExpr = computeNpcDialogueExpression(elapsed, garrInDialogue, 2.3, _npcExprOut);
+      const leftShoulderGoal = gait.shoulderSwingL - reachAlpha * 0.92 - garrDialogExpr.armLiftX * 0.55;
       garr.leftArmPivot.rotation.x = THREE.MathUtils.damp(garr.leftArmPivot.rotation.x, leftShoulderGoal, 14, dt);
       garr.rightArmPivot.rotation.x = THREE.MathUtils.damp(garr.rightArmPivot.rotation.x, gait.shoulderSwingR, 14, dt);
-      garr.rightArmPivot.rotation.z = THREE.MathUtils.damp(garr.rightArmPivot.rotation.z, -gait.shoulderAbductR+.083, 12, dt);
-      garr.leftForearmPivot.rotation.x = THREE.MathUtils.damp(garr.leftForearmPivot.rotation.x, -(gait.elbowBendL + reachAlpha * 0.25), 14, dt);
+      garr.rightArmPivot.rotation.z = THREE.MathUtils.damp(garr.rightArmPivot.rotation.z, -gait.shoulderAbductR, 12, dt);
+      garr.leftForearmPivot.rotation.x = THREE.MathUtils.damp(
+        garr.leftForearmPivot.rotation.x,
+        -(gait.elbowBendL + reachAlpha * 0.25 + garrDialogExpr.forearmBendX * 0.55),
+        14,
+        dt,
+      );
       garr.rightForearmPivot.rotation.x = THREE.MathUtils.damp(garr.rightForearmPivot.rotation.x, -gait.elbowBendR, 14, dt);
+      garr.leftForearmPivot.rotation.y = THREE.MathUtils.damp(
+        garr.leftForearmPivot.rotation.y,
+        gait.forearmRollL + reachAlpha * 0.42 + garrDialogExpr.forearmSupinateY * 0.65,
+        13,
+        dt,
+      );
+      garr.rightForearmPivot.rotation.y = THREE.MathUtils.damp(garr.rightForearmPivot.rotation.y, gait.forearmRollR, 13, dt);
       garr.leftForearmPivot.rotation.z = THREE.MathUtils.damp(garr.leftForearmPivot.rotation.z, -gait.elbowOutL, 14, dt);
       garr.rightForearmPivot.rotation.z = THREE.MathUtils.damp(garr.rightForearmPivot.rotation.z, -gait.elbowOutR, 14, dt);
-      garr.leftHandPivot.rotation.x = THREE.MathUtils.damp(garr.leftHandPivot.rotation.x, gait.wristPitchL + reachAlpha * 0.15, 14, dt);
+      garr.leftHandPivot.rotation.x = THREE.MathUtils.damp(
+        garr.leftHandPivot.rotation.x,
+        gait.wristPitchL + reachAlpha * 0.15 + garrDialogExpr.wristPitchX * 0.65,
+        14,
+        dt,
+      );
+      garr.leftHandPivot.rotation.y = THREE.MathUtils.damp(garr.leftHandPivot.rotation.y, gait.wristYawL, 14, dt);
+      garr.leftHandPivot.rotation.z = THREE.MathUtils.damp(
+        garr.leftHandPivot.rotation.z,
+        gait.wristRollL + garrDialogExpr.wristRollZ * 0.6,
+        14,
+        dt,
+      );
       garr.rightHandPivot.rotation.x = THREE.MathUtils.damp(garr.rightHandPivot.rotation.x, gait.wristPitchR, 14, dt);
+      garr.rightHandPivot.rotation.y = THREE.MathUtils.damp(garr.rightHandPivot.rotation.y, gait.wristYawR, 14, dt);
+      garr.rightHandPivot.rotation.z = THREE.MathUtils.damp(garr.rightHandPivot.rotation.z, gait.wristRollR, 14, dt);
 
       _fingerWaves[0] = gait.fingerWave0;
       _fingerWaves[1] = gait.fingerWave1;
       _fingerWaves[2] = gait.fingerWave2;
       _fingerWaves[3] = gait.fingerWave3;
       for (let fi = 0; fi < garr.leftFingers.length; fi++) {
-        const targetCurl = gait.fingerCurlL + reachAlpha * 0.55 + fi * 0.06 + (_fingerWaves[fi] ?? 0);
+        const targetCurl = Math.max(
+          0.08,
+          gait.fingerCurlL + reachAlpha * 0.45 - garrDialogExpr.fingerOpen * 0.22 + fi * 0.085 + (_fingerWaves[fi] ?? 0),
+        );
         garr.leftFingers[fi].rotation.x = THREE.MathUtils.damp(garr.leftFingers[fi].rotation.x, targetCurl, 16, dt);
-        garr.leftDistalFingers[fi].rotation.x = THREE.MathUtils.damp(garr.leftDistalFingers[fi].rotation.x, targetCurl * 0.82, 16, dt);
+        garr.leftDistalFingers[fi].rotation.x = THREE.MathUtils.damp(garr.leftDistalFingers[fi].rotation.x, targetCurl * 0.80, 16, dt);
       }
-      garr.leftThumb.rotation.x = THREE.MathUtils.damp(garr.leftThumb.rotation.x, 0.35 + reachAlpha * 0.35, 16, dt);
-      garr.rightThumb.rotation.x = activeActionMode === 'aim_shoot' || activeActionMode === 'fence_lunge' ? 0.68 : 0.45;
+      garr.leftThumb.rotation.x = THREE.MathUtils.damp(garr.leftThumb.rotation.x, gait.thumbCurlL + reachAlpha * 0.30, 16, dt);
+      garr.rightThumb.rotation.x = activeActionMode === 'aim_shoot' || activeActionMode === 'fence_lunge' ? 0.68 : gait.thumbCurlR;
 
       garr.leftLegPivot.rotation.x = THREE.MathUtils.damp(garr.leftLegPivot.rotation.x, gait.thighSwingL, 16, dt);
       garr.rightLegPivot.rotation.x = THREE.MathUtils.damp(garr.rightLegPivot.rotation.x, gait.thighSwingR, 16, dt);
@@ -4797,14 +4846,14 @@ export function mountSilentFarmScene(
       garr.leftEyeGroup.rotation.x = facePose.eyeSaccadeX + reachAlpha*.29;
       garr.rightEyeGroup.rotation.x = garr.leftEyeGroup.rotation.x;
       const upperClosure = Math.max(facePose.blink, facePose.squint * 0.46);
-      garr.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-.42,.31, upperClosure);
-      garr.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-.42,.31, activeActionMode === 'aim_shoot' ? Math.max(facePose.blink, 0.68) : upperClosure);
-      garr.leftLowerLid.rotation.x = THREE.MathUtils.lerp(.34,.24, Math.max(facePose.blink, facePose.squint * 0.55));
-      garr.rightLowerLid.rotation.x = THREE.MathUtils.lerp(.34,.24, Math.max(facePose.blink, facePose.squint * 0.55));
+      garr.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, upperClosure);
+      garr.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, activeActionMode === 'aim_shoot' ? Math.max(facePose.blink, 0.68) : upperClosure);
+      garr.leftLowerLid.rotation.x = THREE.MathUtils.lerp(0.34, 0.20, Math.max(facePose.blink, facePose.squint * 0.55));
+      garr.rightLowerLid.rotation.x = THREE.MathUtils.lerp(0.34, 0.20, Math.max(facePose.blink, facePose.squint * 0.55));
       garr.leftBrow.rotation.z = Math.PI / 2 + facePose.browTilt;
       garr.rightBrow.rotation.z = Math.PI / 2 - facePose.browTilt;
-      garr.leftBrow.position.y = 0.082 + facePose.browLift + facePose.browInner;
-      garr.rightBrow.position.y = 0.082 + facePose.browLift + facePose.browInner;
+      garr.leftBrow.position.y = BROW_BASE_Y.garr + (facePose.browLift + facePose.browInner) * 0.36;
+      garr.rightBrow.position.y = BROW_BASE_Y.garr + (facePose.browLift + facePose.browInner) * 0.36;
       garr.jawPivot.rotation.x = facePose.jawOpen + facePose.lipPart * 0.35;
       animateSmile(facePose.mouthSmile);
 
@@ -4944,7 +4993,7 @@ export function mountSilentFarmScene(
 
       squashScaleX = THREE.MathUtils.damp(squashScaleX, 1, 14, dt);
       squashScaleY = THREE.MathUtils.damp(squashScaleY, 1, 14, dt);
-      garr.bodyPivot.scale.set(.76*squashScaleX, 1.17*squashScaleY, .625*squashScaleX);
+      garr.bodyPivot.scale.set(squashScaleX, squashScaleY, squashScaleX);
 
       const moveTag = curMoveSpeed > 5.9 ? 'run' : curMoveSpeed > 0.35 ? 'walk' : 'idle';
       const garrYQ = Math.round(garr.group.position.y * 100);
@@ -4967,7 +5016,7 @@ export function mountSilentFarmScene(
       keyLight.target.position.set(garr.group.position.x, groundY, garr.group.position.z);
       keyLight.position.set(garr.group.position.x + sunX, groundY + sunElev, garr.group.position.z + sunZ);
 
-      _v1.set(garr.group.position.x, garr.group.position.y + 1.1, garr.group.position.z);
+      _v1.set(garr.group.position.x, garr.group.position.y + 1.24, garr.group.position.z);
       _v2.copy(_v1).sub(controls.target);
       controls.target.add(_v2.multiplyScalar(1 - Math.exp(-8 * clampedFrameDt)));
       camera.position.add(_v2);
@@ -5208,68 +5257,88 @@ export function mountSilentFarmScene(
     );
     const milaBreath = Math.sin(elapsed * 1.85);
     const milaStride = milaWalking ? Math.sin(elapsed * 8.2) : 0;
+    const milaWeightShift = milaWalking ? 0 : Math.sin(elapsed * 0.56 + 1.1) * 0.018;
     const milaCamDist = camera.position.distanceTo(mila.group.position);
     const skipMilaMicroLod = shouldSkipHighDetailLod(milaCamDist, false);
-    mila.bodyPivot.position.y = milaWalking ? Math.abs(milaStride) * 0.045 : milaBreath * 0.014;
-    mila.torsoPivot.rotation.x = (milaWalking ? 0.06 : milaBreath * 0.025) + milaSlope.pitch * 0.45;
-    mila.spineUpperPivot.rotation.set(
-      milaWalking ? 0.04 : milaBreath * 0.018,
-      milaWalking ? -milaStride * 0.06 : 0,
-      milaWalking ? -milaStride * 0.025 : 0
-    );
-    mila.leftClaviclePivot.rotation.z = -(milaWalking ? 0.03 : milaBreath * 0.015);
-    mila.rightClaviclePivot.rotation.z = milaWalking ? 0.03 : milaBreath * 0.015;
-    mila.skirtPivot.rotation.z = Math.sin(elapsed * (milaWalking ? 3.2 : 1.2)) * (milaWalking ? 0.06 : 0.024);
     const milaSpeaking = speakingNpcId === 'mila';
     const milaExpr = computeNpcDialogueExpression(elapsed, milaSpeaking, 0.4, _npcExprOut);
+    mila.bodyPivot.position.x = milaWeightShift;
+    mila.bodyPivot.position.y = milaWalking ? Math.abs(milaStride) * 0.042 : milaBreath * 0.012;
+    mila.bodyPivot.rotation.z = milaWeightShift * 0.85;
+    mila.torsoPivot.rotation.x = (milaWalking ? 0.06 : milaBreath * 0.022 + milaExpr.torsoLeanX) + milaSlope.pitch * 0.45;
+    mila.torsoPivot.rotation.y = milaExpr.torsoTurnY;
+    mila.spineUpperPivot.rotation.set(
+      milaWalking ? 0.04 : milaBreath * 0.018,
+      milaWalking ? -milaStride * 0.06 : -milaWeightShift * 1.1,
+      milaWalking ? -milaStride * 0.025 : -milaWeightShift * 1.2,
+    );
+    mila.leftClaviclePivot.rotation.z = -(milaWalking ? 0.03 : milaBreath * 0.015 + milaExpr.armLiftX * 0.08);
+    mila.rightClaviclePivot.rotation.z = milaWalking ? 0.03 : milaBreath * 0.015;
+    mila.skirtPivot.rotation.z = Math.sin(elapsed * (milaWalking ? 3.2 : 1.1)) * (milaWalking ? 0.055 : 0.018);
     mila.neckPivot.rotation.y = Math.sin(elapsed * 0.7) * 0.03;
-    mila.headPivot.rotation.x = Math.sin(elapsed * 0.9) * 0.025 + milaExpr.headNodX;
-    mila.headPivot.rotation.z = milaSpeaking ? Math.sin(elapsed * 2.1 + 0.4) * 0.045 : milaSlope.roll * 0.25;
+    mila.headPivot.rotation.x = Math.sin(elapsed * 0.9) * 0.022 + milaExpr.headNodX;
+    mila.headPivot.rotation.z = milaSpeaking ? milaExpr.headTiltZ : milaSlope.roll * 0.25 + Math.sin(elapsed * 0.62) * 0.022;
     mila.ribbonTailPivot.rotation.x = 0.08 + Math.sin(elapsed * 2.1) * 0.06;
-    mila.leftLegPivot.rotation.x = milaWalking ? milaStride * 0.52 : Math.sin(elapsed * 0.92) * 0.02;
-    mila.rightLegPivot.rotation.x = milaWalking ? -milaStride * 0.52 : -Math.sin(elapsed * 0.92) * 0.02;
+    mila.leftLegPivot.rotation.x = milaWalking ? milaStride * 0.52 : Math.sin(elapsed * 0.92) * 0.018;
+    mila.rightLegPivot.rotation.x = milaWalking ? -milaStride * 0.52 : -Math.sin(elapsed * 0.92) * 0.018;
     mila.leftKneePivot.rotation.x = milaWalking ? Math.max(0, -milaStride) * 0.55 : 0.04;
     mila.rightKneePivot.rotation.x = milaWalking ? Math.max(0, milaStride) * 0.55 : 0.04;
     mila.leftAnklePivot.rotation.x = milaWalking ? -milaStride * 0.22 : 0;
     mila.rightAnklePivot.rotation.x = milaWalking ? milaStride * 0.22 : 0;
     mila.leftArmGroup.rotation.x = milaWalking
       ? -milaStride * 0.36
-      : Math.sin(elapsed * 1.4) * 0.05 - milaExpr.gesturePulse * 0.22;
-    mila.leftForearmPivot.rotation.x = -0.18 + Math.sin(elapsed * 1.4 + 0.5) * 0.06 - milaExpr.gesturePulse * 0.18;
-    mila.leftHandPivot.rotation.z = Math.sin(elapsed * 1.1) * 0.06 + milaExpr.gesturePulse * 0.1;
+      : Math.sin(elapsed * 1.15) * 0.045 - milaExpr.armLiftX;
+    mila.leftArmGroup.rotation.z = -0.05 - milaExpr.armSpreadZ;
+    mila.leftForearmPivot.rotation.set(
+      -0.22 + Math.sin(elapsed * 1.15 + 0.55) * 0.055 - milaExpr.forearmBendX,
+      0.16 + Math.sin(elapsed * 0.85) * 0.06 + milaExpr.forearmSupinateY,
+      0.04 + milaExpr.armSpreadZ * 0.28,
+    );
+    mila.leftHandPivot.rotation.set(
+      Math.sin(elapsed * 1.1) * 0.05 + milaExpr.wristPitchX,
+      milaExpr.forearmSupinateY * 0.24,
+      Math.sin(elapsed * 1.05) * 0.05 + milaExpr.wristRollZ,
+    );
 
     mila.stringTie.visible = simState.day >= 11;
     mila.stringKnot.visible = simState.day >= 11;
     mila.eyeGlowMat.opacity = shadowCfg.glowEyesEnabled ? 0.28 + (dread - 0.6) * 0.55 : 0;
 
     if (!skipMilaMicroLod) {
-      mila.leftFingers.rotation.x = 0.22 + Math.sin(elapsed * 1.8) * 0.06;
+      mila.leftFingers.rotation.x = 0;
       for (let fi = 0; fi < mila.leftFingerJoints.length; fi++) {
-        mila.leftFingerJoints[fi].rotation.x = 0.16 + Math.sin(elapsed * 2.1 + fi * 0.45) * 0.08;
+        const curl = Math.max(
+          0.07,
+          0.24 + fi * 0.085 - milaExpr.fingerOpen * 0.24 + Math.sin(elapsed * 1.55 + fi * 0.45) * 0.05,
+        );
+        mila.leftFingerJoints[fi].rotation.x = curl;
+        if (mila.leftDistalFingers?.[fi]) mila.leftDistalFingers[fi].rotation.x = curl * 0.80;
       }
       const pourGripCurl = simState.day === 12 ? 0.16 + Math.sin(elapsed * 2.4) * 0.12 : 0;
       for (let fi = 0; fi < mila.rightFingerJoints.length; fi++) {
-        mila.rightFingerJoints[fi].rotation.x = 0.28 + pourGripCurl + Math.sin(elapsed * 1.6 + fi * 0.3) * 0.05;
+        const grip = 0.62 + fi * 0.05 + pourGripCurl;
+        mila.rightFingerJoints[fi].rotation.x = grip;
+        if (mila.rightDistalFingers?.[fi]) mila.rightDistalFingers[fi].rotation.x = grip * 1.15;
       }
       const pScale = 1 - shadowCfg.pupilShrink;
       mila.leftPupil.scale.setScalar(pScale);
       mila.rightPupil.scale.setScalar(pScale);
       const milaGazeYaw = THREE.MathUtils.clamp(Math.sin(angleToGarr - mila.group.rotation.y) * 0.26, -0.26, 0.26);
-      mila.leftEyeGroup.rotation.x=mila.rightEyeGroup.rotation.x=simState.day===12?.24:0;
+      mila.leftEyeGroup.rotation.x = mila.rightEyeGroup.rotation.x = simState.day === 12 ? 0.24 : 0;
       mila.leftEyeGroup.rotation.y = milaGazeYaw;
       mila.rightEyeGroup.rotation.y = milaGazeYaw;
       const milaBlink = computeBlinkEnvelope(elapsed, 3.8, 1.4);
-      mila.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, milaBlink);
-      mila.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, milaBlink);
-      mila.leftLowerLid.rotation.x=mila.rightLowerLid.rotation.x=.34-.12*milaBlink;
+      mila.leftUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, milaBlink);
+      mila.rightUpperLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, milaBlink);
+      mila.leftLowerLid.rotation.x = mila.rightLowerLid.rotation.x = 0.34 - 0.14 * milaBlink;
       mila.mouthJawPivot.rotation.x = milaExpr.jawOpen;
     }
 
     // Mila keeps smiling and watering during Day 12 without raising eyes (with copper spout droplets)
     const waterWave = simState.day === 12 ? Math.sin(elapsed * 2.4) : 0;
-    mila.armGroup.rotation.x = milaWalking ? milaStride * 0.34 : waterWave * 0.2;
-    mila.rightForearmPivot.rotation.x = waterWave * 0.18;
-    mila.rightHandPivot.rotation.x = waterWave * 0.24;
+    mila.armGroup.rotation.x = milaWalking ? milaStride * 0.34 : -0.10 + waterWave * 0.2;
+    mila.rightForearmPivot.rotation.x = -0.44 + waterWave * 0.18;
+    mila.rightHandPivot.rotation.x = 0.12 + waterWave * 0.24;
     if (simState.day === 12 && screenState === 'playing' && Math.sin(elapsed * 10.5) > 0.72) {
       mila.canRoseSpoutTip.getWorldPosition(_spoutWorldPos);
       spawnFxDroplet(
@@ -5324,22 +5393,26 @@ export function mountSilentFarmScene(
     const pukhlyaExpr = computeNpcDialogueExpression(elapsed, pukhlyaSpeaking, 1.15, _npcExprOut);
     if (!skipPukhlyaMicroLod) {
       const pukhlyaBlink = computeBlinkEnvelope(elapsed, 4.4, 2.2);
-      pukhlya.beardPivot.rotation.x = 0.04 + Math.abs(pukhlyaBreath) * 0.045 + pukhlyaExpr.jawOpen * 0.55;
+      pukhlya.beardPivot.rotation.x = 0.03 + Math.abs(pukhlyaBreath) * 0.035 + pukhlyaExpr.jawOpen * 0.50;
       pukhlya.mouthJawPivot.rotation.x = pukhlyaExpr.jawOpen;
-      pukhlya.mustachePivot.rotation.z = Math.sin(elapsed * 2.1) * 0.03 + pukhlyaExpr.gesturePulse * 0.04;
-      pukhlya.leftLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, pukhlyaBlink);
-      pukhlya.rightLid.rotation.x = THREE.MathUtils.lerp(-.43,.37, pukhlyaBlink);
-      pukhlya.leftLowerLid.rotation.x=pukhlya.rightLowerLid.rotation.x=.34-.12*pukhlyaBlink;
-      const browRaise = smokerRaise * 0.018 + pukhlyaExpr.browLift + Math.sin(elapsed * 1.3) * 0.004;
-      pukhlya.leftBrow.position.y = 0.06 + browRaise;
-      pukhlya.rightBrow.position.y = 0.06 + browRaise;
-      pukhlya.leftFingers.rotation.x = 0.34 + Math.sin(elapsed * 1.6) * 0.05;
-      pukhlya.rightFingers.rotation.x = 0.42 + smokerRaise * 0.25;
+      pukhlya.mustachePivot.rotation.z = Math.sin(elapsed * 2.1) * 0.025 + pukhlyaExpr.gesturePulse * 0.035;
+      pukhlya.leftLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, pukhlyaBlink);
+      pukhlya.rightLid.rotation.x = THREE.MathUtils.lerp(-0.43, 0.28, pukhlyaBlink);
+      pukhlya.leftLowerLid.rotation.x = pukhlya.rightLowerLid.rotation.x = 0.34 - 0.14 * pukhlyaBlink;
+      const browRaise = (smokerRaise * 0.005 + pukhlyaExpr.browLift + Math.sin(elapsed * 1.3) * 0.0012);
+      pukhlya.leftBrow.position.y = BROW_BASE_Y.pukhlya + browRaise;
+      pukhlya.rightBrow.position.y = BROW_BASE_Y.pukhlya + browRaise;
+      pukhlya.leftFingers.rotation.x = 0;
+      pukhlya.rightFingers.rotation.x = 0;
       for (let fi = 0; fi < pukhlya.leftFingerJoints.length; fi++) {
-        pukhlya.leftFingerJoints[fi].rotation.x = 0.22 + Math.sin(elapsed * 1.7 + fi * 0.4) * 0.05;
+        const curlL = Math.max(0.18, 0.52 + fi * 0.05 - pukhlyaExpr.fingerOpen * 0.18 + Math.sin(elapsed * 1.5 + fi * 0.4) * 0.04);
+        pukhlya.leftFingerJoints[fi].rotation.x = curlL;
+        if (pukhlya.leftDistalFingers?.[fi]) pukhlya.leftDistalFingers[fi].rotation.x = curlL * 0.92;
       }
       for (let fi = 0; fi < pukhlya.rightFingerJoints.length; fi++) {
-        pukhlya.rightFingerJoints[fi].rotation.x = 0.28 + smokerRaise * 0.18 + Math.sin(elapsed * 2.6 + fi * 0.35) * 0.06;
+        const curlR = 0.62 + fi * 0.05 + smokerRaise * 0.18 + Math.sin(elapsed * 2.4 + fi * 0.35) * 0.04;
+        pukhlya.rightFingerJoints[fi].rotation.x = curlR;
+        if (pukhlya.rightDistalFingers?.[fi]) pukhlya.rightDistalFingers[fi].rotation.x = curlR * 1.05;
       }
     }
 
@@ -5453,12 +5526,17 @@ export function mountSilentFarmScene(
         pukhlya.rightAnklePivot.rotation.x = pStride * 0.2;
         pukhlya.leftArmPivot.rotation.x = -pStride * 0.34;
       }
-      pukhlya.leftArmPivot.rotation.z = 0;
-      pukhlya.rightArmPivot.rotation.z = THREE.MathUtils.damp(pukhlya.rightArmPivot.rotation.z, -smokerRaise * 0.14, 6, dt);
+      pukhlya.leftArmPivot.rotation.z = -0.06 - pukhlyaExpr.armSpreadZ * 0.65;
+      pukhlya.rightArmPivot.rotation.z = THREE.MathUtils.damp(pukhlya.rightArmPivot.rotation.z, 0.06 - smokerRaise * 0.14, 6, dt);
       if (!pukhlyaWalking) {
-        pukhlya.leftArmPivot.rotation.x = -0.18 + Math.sin(elapsed * 1.2) * 0.05;
+        pukhlya.leftArmPivot.rotation.x = -0.18 + Math.sin(elapsed * 1.1) * 0.045 - pukhlyaExpr.armLiftX * 0.65;
       }
-      pukhlya.leftForearmPivot.rotation.x = -0.32 + Math.sin(elapsed * 1.2) * 0.08;
+      pukhlya.leftForearmPivot.rotation.set(
+        -0.34 + Math.sin(elapsed * 1.1 + 0.5) * 0.07 - pukhlyaExpr.forearmBendX * 0.65,
+        0.14 + pukhlyaExpr.forearmSupinateY * 0.55,
+        0.05,
+      );
+      pukhlya.leftHandPivot.rotation.set(pukhlyaExpr.wristPitchX * 0.65, 0, pukhlyaExpr.wristRollZ * 0.65);
 
       // Lift right arm + forearm + wrist cleanly to hoist and pump brass bee smoker
       const rShoulderGoal = THREE.MathUtils.lerp(0.04 * Math.sin(elapsed * 2.6), -0.92, smokerRaise);

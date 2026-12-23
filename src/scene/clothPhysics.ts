@@ -9,6 +9,10 @@ export interface VerletClothConfig {
   damping: number;
   constraintIterations: number;
   gravity: number;
+  anchorY: number;
+  anchorZ: number;
+  backBarrierZ: number;
+  floorY: number;
 }
 
 export interface ClothStepInput {
@@ -34,6 +38,10 @@ const DEFAULT_CLOAK_CONFIG: VerletClothConfig = {
   damping: 0.91,
   constraintIterations: 3,
   gravity: 8.8,
+  anchorY: 0.435,
+  anchorZ: -0.23,
+  backBarrierZ: -0.305,
+  floorY: -0.49,
 };
 
 /**
@@ -66,17 +74,17 @@ export class VerletClothSolver {
     this.restZ = new Float32Array(this.count);
 
     // Build initial curved cape geometry wrapping behind Garr's shoulders & sweater back
-    // torsoPivot sits at y = 0.57; shoulders are around y = 0.43, z = -0.22..-0.29
+    const { anchorY, anchorZ } = this.cfg;
     for (let r = 0; r < rows; r++) {
       const v = r / (rows - 1);
       const halfW = (widthTop + (widthBottom - widthTop) * v) * 0.5;
-      const y = 0.435 - v * length;
+      const y = anchorY - v * length;
       for (let c = 0; c < cols; c++) {
         const u = (c / (cols - 1)) * 2 - 1; // -1..+1
         const x = u * halfW;
         // Wrap upper collar slightly around shoulders, drape smoothly backward
-        const shoulderCurve = (1 - u * u) * -0.055;
-        const z = -0.23 - v * 0.095 + shoulderCurve;
+        const shoulderCurve = (1 - u * u) * -0.048;
+        const z = anchorZ - v * 0.095 + shoulderCurve;
         const idx = r * cols + c;
         this.restX[idx] = x;
         this.restY[idx] = y;
@@ -243,14 +251,16 @@ export class VerletClothSolver {
           const py = this.cur[i3 + 1];
           const pz = this.cur[i3 + 2];
 
-          // Sweater torso occupies radius ~0.295 along y = 0..0.46; push vertices behind torso back plane
-          const backBarrierZ = py > -0.04 ? -0.305 + Math.abs(px) * 0.14 : -0.255;
+          // Sweater torso clearance barrier so wool cape never clips into torso or satchel
+          const upperBarrier = this.cfg.backBarrierZ;
+          const lowerBarrier = upperBarrier + 0.05;
+          const backBarrierZ = py > -0.04 ? upperBarrier + Math.abs(px) * 0.14 : lowerBarrier;
           if (pz > backBarrierZ) {
             this.cur[i3 + 2] = backBarrierZ;
           }
-          // Floor safety barrier (torsoPivot is at 0.57 above ground)
-          if (py < -0.49) {
-            this.cur[i3 + 1] = -0.49;
+          // Floor safety barrier
+          if (py < this.cfg.floorY) {
+            this.cur[i3 + 1] = this.cfg.floorY;
           }
         }
       }

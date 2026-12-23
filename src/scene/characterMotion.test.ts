@@ -187,6 +187,25 @@ test('applyBiomeAndProtagonistToPose adapts Mila poise and Winter Frost cold pos
   assert.ok(coldPose.elbowBendL > warmPose.elbowBendL + 0.1, 'Cold weather pulls arms inward');
 });
 
+test('human forearm pronation, wrist articulation, weight shift, and conversational NPC hands animate naturally with zero-GC parity', () => {
+  const idle = computeGaitProfile(0, 0, 0, 3.2, true);
+  assert.ok(Math.abs(idle.weightShiftX) > 0.002, 'Standing human subtly shifts weight side-to-side');
+  assert.ok(Math.abs(idle.forearmRollL) > 0.05 && Math.abs(idle.forearmRollR) > 0.05, 'Natural inward forearm pronation');
+  assert.ok(idle.thumbCurlL > 0.15 && idle.thumbCurlR > 0.15);
+
+  const walk = computeGaitProfile(0.85, 1.3, 0, 2.0, true);
+  assert.ok(Math.abs(walk.wristYawL) + Math.abs(walk.wristRollL) > 0.01, 'Walking produces secondary wrist lag');
+
+  const scratchNpc = computeNpcDialogueExpression(0, false, 0);
+  const pureSpeak = computeNpcDialogueExpression(1.25, true, 0.4);
+  const reusedSpeak = computeNpcDialogueExpression(1.25, true, 0.4, scratchNpc);
+  assert.equal(reusedSpeak, scratchNpc);
+  assert.deepEqual(reusedSpeak, pureSpeak);
+  assert.ok(pureSpeak.armLiftX > 0.25, 'Speaking NPC raises gesturing arm');
+  assert.ok(pureSpeak.forearmSupinateY > 0.4, 'Speaking NPC opens palm via forearm supination');
+  assert.ok(pureSpeak.fingerOpen > 0.3, 'Speaking NPC opens fingers expressively');
+});
+
 
 
 
