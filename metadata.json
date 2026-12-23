@@ -1,0 +1,6 @@
+{
+  "name": "Silent Farm",
+  "description": "Atmospheric 3D cozy-horror narrative farming game set in Quiet Meadow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

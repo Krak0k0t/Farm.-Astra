@@ -1,0 +1,74 @@
+{
+  "idleQuotes": [
+    {
+      "id": "silent_bees_audience",
+      "ru": "Пчёлы сегодня притихли. Значит, либо холод, либо зритель. Обычно — зритель.",
+      "en": "The bees went quiet today. That means either frost, or an audience. Usually an audience.",
+      "beeEchoRu": "зритель... притихли...",
+      "beeEchoEn": "audience... quiet..."
+    },
+    {
+      "id": "smoke_calms_hive",
+      "ru": "Дымарь не для того, чтобы пугать. Он просто напоминает улью, что рядом пахнет старым домом.",
+      "en": "The smoker isn't meant to frighten them. It only reminds the hive what an old house smells like.",
+      "beeEchoRu": "старым домом...",
+      "beeEchoEn": "old house..."
+    },
+    {
+      "id": "honey_tastes_iron",
+      "ru": "Если вечерний мёд чуть горчит железом — не глотай. Выплюнь в клевер и помолчи минуту.",
+      "en": "If the evening honey tastes faintly of iron, don't swallow. Spit into the clover and keep still a minute.",
+      "beeEchoRu": "в клевер... помолчи...",
+      "beeEchoEn": "clover... keep still..."
+    },
+    {
+      "id": "seventh_counts",
+      "ru": "Я всегда считаю вылеты по утрам. Лишней пчелы не бывает, а вот седьмая курица всегда смотрит в спину.",
+      "en": "I count every flight at dawn. There's never a spare bee, yet the seventh hen always stares at your back.",
+      "beeEchoRu": "смотрит в спину...",
+      "beeEchoEn": "stares at your back..."
+    },
+    {
+      "id": "aunt_ro_wax",
+      "ru": "Тётушка Ро приносила сюда тёплый воск по средам. Пчёлы до сих пор лепят соты под форму её голоса.",
+      "en": "Aunt Ro brought warm wax here on Wednesdays. The bees still shape the comb to fit her voice.",
+      "beeEchoRu": "форму её голоса...",
+      "beeEchoEn": "fit her voice..."
+    }
+  ],
+  "contextNotes": {
+    "night": {
+      "ru": "Ульи гудят ниже обычного в темноте. Видишь — они сбиваются поближе к твоему фонарю.",
+      "en": "The hives hum lower in the dark. Look—they gather closer around your lantern."
+    },
+    "chickensUnfed": {
+      "ru": "Возле курятника опять шевелятся перья. Насыпь им зерна, прежде чем стемнеет.",
+      "en": "Feathers are stirring near the coop again. Scatter grain for them before dusk."
+    },
+    "toothCaught": {
+      "ru": "Тот зуб из пруда всё ещё звенит в банке, если приложить ухо. Пчёлы облетают полку стороной.",
+      "en": "That tooth from the pond still hums inside the jar if you lean close. The bees steer clear of the shelf."
+    },
+    "beesCircling": {
+      "ru": "Осторожнее дыши — видишь, весь рой слетел с ульев прямо к твоим плечам. Они тебя узнали.",
+      "en": "Breathe gently—see how the whole swarm left the skeps to circle your shoulders? They recognized you."
+    }
+  },
+  "apiaryFrames": [
+    {
+      "id": "frame_dawn_wax",
+      "ru": "Рамка I (Утренний взяток): соты тёплые, будто простояли у печки всю ночь. Ни одной мёртвой пчелы.",
+      "en": "Frame I (Dawn Flight): The wax cells are still body-warm, as though they rested by a hearth all night. Not a single dead bee."
+    },
+    {
+      "id": "frame_carved_wax",
+      "ru": "Рамка II (Среда, воск тётушки Ро): на вощине отпечатана строчка мелких ячеек, складывающаяся в чьё-то имя.",
+      "en": "Frame II (Wednesday Wax): Along the comb ridge, sealed cells arrange themselves like carved letters spelling an old name."
+    },
+    {
+      "id": "frame_iron_honey",
+      "ru": "Рамка III (Вечерний мёд): густой янтарь горчит тёплым железом и пахнет клевером с дальней грядки.",
+      "en": "Frame III (Evening Amber): Thick late-season honey carries a faint taste of warm iron and clover from the far furrow."
+    }
+  ]
+}

@@ -1,0 +1,277 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Playfair Display', 'Cinzel', Georgia, serif;
+  --font-hand: 'Caveat', 'Merriweather', Georgia, serif;
+  --font-body: 'Merriweather', Georgia, serif;
+  --ui-scale: 1;
+  --ink-brown: #3d2b1f;
+  --ink-brown-muted: #654b38;
+  --parchment-light: #f6ecd7;
+  --parchment-warm: #ead9bc;
+  --wood-mid: #c59b6d;
+  --wood-dark: #8c6239;
+  --brass-rim: #b88746;
+  --wi-border: rgba(168, 128, 76, 0.48);
+  --wi-border-strong: rgba(196, 152, 86, 0.85);
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #dce7ec;
+  color: var(--ink-brown);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-scalable-tl {
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: top left;
+}
+
+.hud-scalable-tr {
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: top right;
+}
+
+.hud-scalable-bl {
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: bottom left;
+}
+
+.hud-scalable-br {
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: bottom right;
+}
+
+/* Cozy Parchment & Embroidered Linen Panels (Zero backdrop-filter over WebGL) */
+.cozy-parchment {
+  background: linear-gradient(165deg, rgba(247, 238, 219, 0.94) 0%, rgba(235, 220, 193, 0.96) 100%);
+  border: 1.5px dashed rgba(138, 102, 66, 0.45);
+  box-shadow:
+    0 8px 24px rgba(52, 36, 22, 0.16),
+    inset 0 0 0 2px rgba(255, 250, 238, 0.55);
+  color: var(--ink-brown);
+}
+
+/* Carved Wood & Paper Stamp Buttons */
+.cozy-wood-btn {
+  font-family: var(--font-display);
+  background: linear-gradient(180deg, #f3e2c3 0%, #dfc294 100%);
+  border: 2px solid #8c6239;
+  color: #3a2618;
+  box-shadow:
+    0 4px 0 #7a522d,
+    0 8px 18px rgba(48, 32, 18, 0.24),
+    inset 0 1px 0 rgba(255, 249, 234, 0.85);
+  transition: transform 140ms ease, box-shadow 140ms ease, background 180ms ease;
+}
+
+.cozy-wood-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f8ead0 0%, #e7cda1 100%);
+  transform: translateY(-1px);
+}
+
+.cozy-wood-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 0 #7a522d,
+    0 3px 8px rgba(48, 32, 18, 0.2),
+    inset 0 1px 0 rgba(255, 249, 234, 0.7);
+}
+
+/* Neat Copper / Brass Stamp Button */
+.cozy-brass-btn {
+  background: radial-gradient(circle at 32% 28%, #f2d59b 0%, #c8974c 68%, #9b6c2c 100%);
+  border: 1.5px solid #6e4a20;
+  color: #2c1c0f;
+  box-shadow:
+    0 3px 10px rgba(44, 28, 15, 0.24),
+    inset 0 1px 1px rgba(255, 248, 225, 0.7);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.cozy-brass-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+  box-shadow:
+    0 4px 14px rgba(184, 135, 70, 0.42),
+    inset 0 1px 1px rgba(255, 250, 232, 0.85);
+}
+
+.cozy-brass-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* Stitched Embroidery Thread Cozy/Silk Bar */
+.embroidery-track {
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(210, 189, 156, 0.45) 0px,
+    rgba(210, 189, 156, 0.45) 5px,
+    rgba(182, 157, 122, 0.35) 5px,
+    rgba(182, 157, 122, 0.35) 7px
+  );
+  border: 1px dashed rgba(124, 92, 62, 0.52);
+}
+
+.embroidery-fill {
+  background: repeating-linear-gradient(
+    -55deg,
+    #d88c9a 0px,
+    #d88c9a 4px,
+    #c67384 4px,
+    #c67384 7px
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 235, 238, 0.55);
+}
+
+/* High Contrast Mode Override */
+body.high-contrast .cozy-parchment {
+  background: #fbf5e8 !important;
+  border: 2px solid #2b1d12 !important;
+  color: #1a1008 !important;
+}
+
+body.high-contrast .wi-panel,
+body.high-contrast .wi-panel-soft,
+body.high-contrast .df-panel,
+body.high-contrast .df-panel-soft {
+  background: #14111d !important;
+  border-color: #f4d28b !important;
+}
+
+/* Damage / Dread Shake Animation */
+@keyframes hudShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px) rotate(-0.6deg); }
+  45% { transform: translateX(4px) rotate(0.6deg); }
+  70% { transform: translateX(-2px); }
+}
+
+.animate-hud-shake {
+  animation: hudShake 320ms ease-in-out;
+}
+
+@keyframes taskSoftPulse {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+.animate-task-soft-pulse {
+  animation: taskSoftPulse 2.2s ease-in-out infinite;
+}
+
+/* Modals (Twilight-Wood Hearth Panels) */
+.df-panel,
+.wi-panel {
+  background: linear-gradient(165deg, rgba(31, 27, 44, 0.94) 0%, rgba(20, 17, 30, 0.97) 100%);
+  border: 1px solid rgba(206, 173, 108, 0.48);
+  border-radius: 14px 20px 16px 20px;
+  color: #f2e9dc;
+  box-shadow:
+    0 12px 34px rgba(10, 8, 18, 0.62),
+    inset 0 1px 0 rgba(244, 216, 160, 0.16);
+}
+
+.df-panel-soft,
+.wi-panel-soft {
+  background: linear-gradient(170deg, rgba(27, 23, 39, 0.90) 0%, rgba(19, 16, 29, 0.93) 100%);
+  border: 1px solid rgba(206, 173, 108, 0.36);
+  border-radius: 12px 16px 12px 16px;
+  color: #f2e9dc;
+  box-shadow: 0 8px 22px rgba(10, 8, 18, 0.52);
+}
+
+.wi-text-shadow {
+  text-shadow: 0 1px 2px rgba(20, 14, 10, 0.65);
+}
+
+.cozy-ink-shadow {
+  text-shadow: 0 1px 0 rgba(255, 250, 240, 0.72);
+}
+
+.df-btn,
+.wi-btn {
+  font-family: var(--font-display);
+  transition: transform 150ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+.df-btn:hover:not(:disabled),
+.wi-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(235, 199, 126, 0.8);
+}
+
+.df-btn:active:not(:disabled),
+.wi-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.df-btn-primary,
+.wi-btn-primary {
+  background: linear-gradient(180deg, #cf9a46 0%, #9b6c26 100%);
+  border: 1px solid #f0cf89;
+  color: #1a130b;
+  font-weight: 700;
+}
+
+.themed-cursor {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2 L19 12 L11.5 14 L8 21 Z' fill='%23f4d28b' stroke='%231e160c' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 3 2, auto;
+}
+
+.df-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.df-scroll::-webkit-scrollbar-track {
+  background: rgba(18, 15, 28, 0.65);
+}
+.df-scroll::-webkit-scrollbar-thumb {
+  background: rgba(206, 173, 108, 0.48);
+  border-radius: 3px;
+}
+
+/* Dusk HUD: retain gameplay status colors without the opaque paper background. */
+.hud-scalable-tl.cozy-parchment,.hud-scalable-tr .cozy-brass-btn,[data-testid=desktop-controls] .cozy-parchment,[data-testid=world-prompt].cozy-parchment{
+  color:#f5e3bc;background:linear-gradient(145deg,#111c1dec,#0a1113c7);border:1px solid #d0aa698c;box-shadow:0 4px 16px #09080740;text-shadow:0 1px 2px #0009
+}
+.hud-scalable-tl.cozy-parchment{padding:12px;border-radius:5px;display:flex;flex-direction:column;gap:4px}
+.hud-scalable-tl :is(span,strong,p,[data-testid=hud-task-substeps],.tabular-nums),[data-testid=world-prompt] span{color:#ecdfc8;text-shadow:none}
+.hud-scalable-tl :is(button,[data-suggested]),[data-testid=desktop-controls] .cozy-parchment button{color:#f4dbaf;background:#42372b75;border:1px solid #b4976259;box-shadow:none}
+.hud-scalable-tl [data-done=true],.hud-scalable-tl [data-done=true] span{color:#cae9bb;background:#354f3b}
+.hud-scalable-tl [data-suggested=true],.hud-scalable-tl button:hover,.hud-scalable-tr button:hover,[data-testid=desktop-controls] .cozy-parchment button:hover{background:#8a632f99;border-color:#d8b477}
+.hud-scalable-tl .embroidery-fill{background:#e3ba78}.hud-scalable-tl .embroidery-track{background:#070d0c;border:1px solid #c29c6259}
+.hud-scalable-tl .font-hand,.hud-scalable-tl span,[data-testid=desktop-controls] button{font-family:Georgia,serif}
+[data-testid=desktop-controls] .cozy-parchment button svg{color:#f3c579}
+[data-testid=three-viewport] canvas{filter:contrast(1.08) saturate(.83)}
+@media(max-width:640px){.hud-scalable-tl.cozy-parchment{gap:1px;padding:6px}}
+
+@media(min-width:640px){.hud-scalable-tl.cozy-parchment{min-width:284px;max-width:300px}}
