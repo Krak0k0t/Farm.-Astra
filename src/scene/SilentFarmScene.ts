@@ -29,6 +29,7 @@ import {
 } from '../world';
 import { createOldVillageRegion } from './regions/oldVillageRegion';
 import { createGreatForestRegion } from './regions/greatForestRegion';
+import { createLakeCountryRegion } from './regions/lakeCountryRegion';
 import {
   buildTransitionSignpost,
   type PlayableRegionHandle,
@@ -611,12 +612,15 @@ export function mountSilentFarmScene(
   const scene = new THREE.Scene();
   const outdoorRoot = new THREE.Group();
   scene.add(outdoorRoot);
-  // Physical road signposts on Quiet Meadow leading to R02 Old Village & R03 Great Forest
+  // Physical road signposts on Quiet Meadow leading to R02 Old Village, R03 Great Forest & R04 Lake Country
   outdoorRoot.add(
     buildTransitionSignpost(-58, getMeadowTerrainHeight(-58, 8), 8, -Math.PI / 2, 0xffe49e)
   );
   outdoorRoot.add(
     buildTransitionSignpost(-28, getMeadowTerrainHeight(-28, -56), -56, 0, 0x9ce3b4)
+  );
+  outdoorRoot.add(
+    buildTransitionSignpost(58, getMeadowTerrainHeight(58, 12), 12, Math.PI / 2, 0x8cd4f5)
   );
 
   let activeWorldState: GlobalWorldState = createInitialGlobalWorldState();
@@ -629,6 +633,7 @@ export function mountSilentFarmScene(
   };
   worldStreaming.registerRegionFactory('R02_OLD_VILLAGE', createOldVillageRegion);
   worldStreaming.registerRegionFactory('R03_GREAT_FOREST', createGreatForestRegion);
+  worldStreaming.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
   worldStreaming.adoptMountedRegion(r01AdoptedInstance);
 
   const r01TransitionInteractables: readonly RegionInteractable[] = [
@@ -652,6 +657,17 @@ export function mountSilentFarmScene(
       x: -28,
       y: getMeadowTerrainHeight(-28, -56),
       z: -56,
+      radius: 4.5,
+    },
+    {
+      id: 'tp_meadow_to_lake',
+      kind: 'transition',
+      transitionId: 'tp_meadow_to_lake',
+      labelRu: 'Озёрный край — Зеркальные Плёсы (R04)',
+      labelEn: 'Lake Country — Mirror Shallows (R04)',
+      x: 58,
+      y: getMeadowTerrainHeight(58, 12),
+      z: 12,
       radius: 4.5,
     },
   ];
@@ -757,8 +773,18 @@ export function mountSilentFarmScene(
 
       activeStreamedRegion = worldStreaming.getActiveInstance() as PlayableRegionHandle | null;
       activeWorldState = res.world;
-      const defX = targetRegionId === 'R02_OLD_VILLAGE' ? -68 : -28;
-      const defZ = targetRegionId === 'R02_OLD_VILLAGE' ? 8 : -68;
+      const defX =
+        targetRegionId === 'R02_OLD_VILLAGE'
+          ? -68
+          : targetRegionId === 'R04_LAKE_COUNTRY'
+            ? 69
+            : -28;
+      const defZ =
+        targetRegionId === 'R02_OLD_VILLAGE'
+          ? 8
+          : targetRegionId === 'R04_LAKE_COUNTRY'
+            ? 12
+            : -68;
       const ax = arrival?.x ?? defX;
       const az = arrival?.z ?? defZ;
       const gy = applyRegionEntryTransform(ax, az, targetYaw);

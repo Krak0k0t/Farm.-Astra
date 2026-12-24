@@ -13,9 +13,9 @@ export interface RegionDialogueResult {
   unlockEventId?: WorldEventId;
   unlockSecret?: string;
   decisionHook?: {
-    decisionId: 'village_belfry_restored' | 'letters_1994_fate' | 'forest_logging_pact';
+    decisionId: 'village_belfry_restored' | 'letters_1994_fate' | 'forest_logging_pact' | 'mila_mask_fate';
     value: string;
-    consequence: 'belfry_rings_at_noon' | 'letters_delivered_to_families' | 'forest_pact_signed';
+    consequence: 'belfry_rings_at_noon' | 'letters_delivered_to_families' | 'forest_pact_signed' | 'mila_unmasked';
   };
 }
 
@@ -289,6 +289,128 @@ export function buildRegionNpcDialogue(
             ],
         relationshipDelta: { trust: 16, warmth: 14, caution: -14, secret: 10 },
         unlockEventId: 'evt_forest_fox_trail',
+      };
+
+    case 'arseny_vodov':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              isEvening
+                ? 'Зажигаю маячный фонарь на столбе — в осенний туман без живого огня на Зеркальное лучше не соваться.'
+                : 'Озеро не торопится, и ты не спеши. Я Арсений Водов, строю лодки и держу паром к Острову Ольховому.',
+              trust >= 45
+                ? 'Вечером 17 октября 1994 года я слышал плеск вёсел в тумане — но нашёл две пустые лодки с сухими вёслами. На чердаке эллинга лежит судовой журнал с их маршрутом к Карстовому гроту.'
+                : highDrift
+                  ? 'Слышишь, какой сегодня неестественный штиль? В такую тишину разговор с другого берега доносится за триста метров.'
+                  : 'Добудешь кедра и смолы — соберу для тебя крепкую вёсельную лодку, чтобы дойти до Острова Ольхового и Затонувшего мыса.',
+            ]
+          : [
+              isEvening
+                ? 'Lighting the beacon lantern—never push off onto Mirror Lake in autumn fog without a living flame.'
+                : 'The lake never hurries, so neither should you. I’m Captain Arseny Vodov—shipwright and ferryman to Alder Island.',
+              trust >= 45
+                ? 'On October 17, 1994 I heard oars in the fog, yet found two empty skiffs with dry blades. Upstairs in my boathouse lies the logbook tracing their course to the Karst Grotto.'
+                : highDrift
+                  ? 'Notice how unnatural the calm is today? On water this still, a whisper carries three hundred meters shore to shore.'
+                  : 'Bring cedar and pitch and I’ll build you a sturdy rowboat to reach Alder Island and Sunken Cape.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 10 },
+        unlockEventId: 'evt_lake_first_stream_day',
+        unlockSecret: trust >= 45 ? 'vodov_1994_logbook' : undefined,
+      };
+
+    case 'polina_zhemchugova':
+      if (world.consequences.includes('mila_unmasked')) {
+        return {
+          speakerName,
+          lines: ru
+            ? [
+                'Двадцать пятая чашка наконец обрела живую роспись, и Мила впервые за годы дышит без фарфоровой маски.',
+                'Спасибо тебе, Гарр. Живой обжиг хранит тепло — а не застывшее горе.',
+              ]
+            : [
+                'The twenty-fifth cup finally carries living glaze, and for the first time in years Mila breathes without her porcelain mask.',
+                'Thank you, Garr. Living clay holds warmth—not frozen grief.',
+              ],
+          relationshipDelta: { trust: 6, warmth: 8 },
+        };
+      }
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Не стой на сквозняке у печи — сырая глина треснет. Полина Жемчугова. Из нашего каолина я лепила все двадцать четыре чашки для Милы.',
+              trust >= 48
+                ? 'Признаюсь тебе одному: фарфоровую маску Милы в 2016 году обожгла я — из жалости. Но 25-ю чашку оставила чисто-белой, чтобы ты помог ей снять маску навсегда.'
+                : 'Мила — способная ученица, но за идеальной фарфоровой улыбкой человек задыхается. Загляни на сушильный стеллаж, там ждёт двадцать пятая чашка.',
+            ]
+          : [
+              'Step out of the kiln draft or the wet clay will crack. Polina Zhemchugova. I threw all twenty-four cups on Mila’s shelf from this kaolin.',
+              trust >= 48
+                ? 'I’ll tell you alone: I fired Mila’s porcelain mask in 2016 out of pity. Yet I left the 25th cup pure white so you might help her take it off for good.'
+                : 'Mila is gifted, yet behind a flawless porcelain smile a living person suffocates. Check my drying rack—the twenty-fifth cup waits there.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 10, secret: 14 },
+        unlockSecret: trust >= 48 ? 'polina_2016_mask_confession' : undefined,
+        decisionHook:
+          trust >= 48
+            ? {
+                decisionId: 'mila_mask_fate',
+                value: 'unmasked',
+                consequence: 'mila_unmasked',
+              }
+            : undefined,
+      };
+
+    case 'danila_shchukin':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Тише, не спугни клёв... Я Данила Щукин. Знаю каждую яму и отмель Зеркального, от камышовых плёсов до карстового разлома.',
+              trust >= 42
+                ? 'На полке в коптильне у меня лежат трое карманных часов со дна — все встали на 17:00, но рядом с вещами с Тихой Поляны стрелки идут назад. Оттуда же, из глубины, вынесло и огромный зуб в ваш пруд.'
+                : isWet
+                  ? 'В туман и дождь со дна поднимаются странные вещи — старые ключи, бирки, часы. Приходи на дальний пирс с фонарём.'
+                  : 'Мечтаю поймать Зеркального гольца над разломом. Загляни на косу — озеро сегодня чистое, как стекло.',
+            ]
+          : [
+              'Easy now, don’t spook the bite… Danila Shchukin. I know every trench and shoal in Mirror Lake from the reed beds to the karst rift.',
+              trust >= 42
+                ? 'On my smokehouse shelf sit three pocket watches dredged from the bottom—all stopped at 17:00, ticking backward whenever artifacts from Quiet Meadow come near. That same deep current carried the giant tooth into your pond.'
+                : isWet
+                  ? 'Fog and rain stir up strange keepsakes from the lakebed—keys, tags, watches. Come out to the far pier with a lantern.'
+                  : 'I still hope to hook the Mirror Char above the rift. Walk out along the spit—the lake is clear as glass today.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 10 },
+        unlockEventId: world.time.season === 'winter' ? 'evt_lake_frozen_crossing' : undefined,
+        unlockSecret: trust >= 42 ? 'danila_three_1700_watches' : undefined,
+      };
+
+    case 'oksana_beregovaya':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Добрый день, Гарр! Оксана Береговая, гидролог. Я измеряю уровень Зеркального, Восточного ручья и аномальные оттепели по всей Долине.',
+              trust >= 44
+                ? 'Только никому пока не говори: каждую полночь мой подводный гидрофон записывает подо дном ритмичный стук вязальных спиц и мягкий женский голос. Под Затонувшим мысом точно есть ход в Галерею корней.'
+                : highDrift
+                  ? 'Барометр снова падает при чистом небе — верный признак «Мягкого неба». Озеро, ручей и ваш пруд связаны под землёй напрямую.'
+                  : 'На восточном обрыве при осеннем спаде воды обнажается Карстовый грот — если найдёшь лодку Водова, сможем нанести его на карту.',
+            ]
+          : [
+              'Good day, Garr! Oksana Beregovaya, hydrologist. I track Mirror Lake’s water table, Eastern Brook, and the Valley’s anomalous thaws.',
+              trust >= 44
+                ? 'Keep this between us for now: every midnight my underwater hydrophone picks up the steady click of knitting needles and a gentle woman’s voice beneath the lakebed. There is definitely a passage under Sunken Cape into the Root Gallery.'
+                : highDrift
+                  ? 'The barometer is dropping under a clear sky again—classic "Soft Sky." The lake, brook, and your farm pond are hydraulically linked underground.'
+                  : 'Along the eastern cliff, autumn low water exposes the Karst Grotto—once you have Vodov’s boat, we can chart it.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 14 },
+        unlockEventId: 'evt_lake_karst_low_water',
+        unlockSecret: trust >= 44 ? 'oksana_midnight_hydrophone' : undefined,
       };
 
     default:

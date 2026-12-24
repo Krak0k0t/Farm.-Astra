@@ -10,6 +10,11 @@ import {
   getSvetlushkaRiverCenterX,
 } from './greatForestRegion';
 import {
+  createLakeCountryRegion,
+  getLakeCountryTerrainHeight,
+  isPointInMirrorLake,
+} from './lakeCountryRegion';
+import {
   ALL_CHAPTER_IDS,
   createSecretClickTracker,
   getDefaultSaveProgress,
@@ -122,7 +127,7 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
   assert.equal(clamped.x, 8);
   assert.ok(clamped.y <= 720 - 300);
 
-  // All 9 regional NPCs generate non-empty canonical RU & EN dialogues with relationship deltas
+  // All 13 regional NPCs (R02 + R03 + R04) generate non-empty canonical RU & EN dialogues with relationship deltas
   const world = createInitialGlobalWorldState();
   for (const id of [
     'marfa_kovalchuk',
@@ -134,6 +139,10 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     'aglaya_mokhovaya',
     'fyodor_smolin',
     'alpha_vixen',
+    'arseny_vodov',
+    'polina_zhemchugova',
+    'danila_shchukin',
+    'oksana_beregovaya',
   ] as const) {
     const ruDlg = buildRegionNpcDialogue(id, world, true);
     const enDlg = buildRegionNpcDialogue(id, world, false);
@@ -141,4 +150,50 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     assert.ok(enDlg.lines.length >= 2, `EN dialogue for ${id} must have >=2 lines`);
     assert.ok((ruDlg.relationshipDelta.trust ?? 0) > 0);
   }
+});
+
+test('R04 Lake Country builds Mirror Lake bathymetry, islands, cliff meteo station, 4 canonical NPCs, collectibles, and disposes cleanly', async () => {
+  // Verify distinct Mirror Lake topography: deep basin < 0, Alder Island > 0.8, Cliff Weather Station > 8
+  assert.ok(getLakeCountryTerrainHeight(260, 45) < -0.5, 'Mirror Lake open basin must dip below waterline');
+  assert.equal(isPointInMirrorLake(260, 45), true);
+  assert.ok(getLakeCountryTerrainHeight(290, 18) > 0.8, 'Alder Island must rise above Mirror Lake');
+  assert.equal(isPointInMirrorLake(290, 18), false);
+  assert.ok(getLakeCountryTerrainHeight(395, -20) > 2.0, 'Stone of Silence must rise cleanly above Mirror Lake');
+  assert.ok(getLakeCountryTerrainHeight(320, -95) > 8.0, 'Northeastern limestone cliff must rise above +8m');
+
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
+  streamer.registerRegionFactory('R02_OLD_VILLAGE', createOldVillageRegion);
+
+  const world = createInitialGlobalWorldState();
+  const r4 = await streamer.loadRegion('R04_LAKE_COUNTRY', world);
+  assert.equal(r4.ok, true);
+  assert.equal(r4.activeRegionId, 'R04_LAKE_COUNTRY');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const lakeHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createLakeCountryRegion>>;
+  const interactables = lakeHandle.getInteractables(r4.world);
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_lake_to_meadow'));
+  assert.ok(interactables.some((i) => i.npcId === 'arseny_vodov'));
+  assert.ok(interactables.some((i) => i.npcId === 'polina_zhemchugova'));
+  assert.ok(interactables.some((i) => i.npcId === 'danila_shchukin'));
+  assert.ok(interactables.some((i) => i.npcId === 'oksana_beregovaya'));
+  assert.ok(interactables.some((i) => i.collectionId === 'col_lake_relics'));
+
+  lakeHandle.update(0.05, 1.5, {
+    world: r4.world,
+    playerX: 135,
+    playerZ: 32,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  // Dispose R04 cleanly when streaming another region
+  const r2 = await streamer.loadRegion('R02_OLD_VILLAGE', r4.world);
+  assert.equal(r2.ok, true);
+  assert.ok((r2.disposalStats?.geometriesDisposed ?? 0) > 15, 'R04 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
 });
