@@ -23,6 +23,10 @@ import {
   getAbandonedParkTerrainHeight,
 } from './abandonedParkRegion';
 import {
+  createNorthernLandsRegion,
+  getNorthernLandsTerrainHeight,
+} from './northernLandsRegion';
+import {
   ALL_CHAPTER_IDS,
   createSecretClickTracker,
   getDefaultSaveProgress,
@@ -157,6 +161,7 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     'lev_solovyov',
     'inna_steklova',
     'boris_karuselny',
+    'ksenia_lednyova',
   ] as const) {
     const ruDlg = buildRegionNpcDialogue(id, world, true);
     const enDlg = buildRegionNpcDialogue(id, world, false);
@@ -322,6 +327,53 @@ test('R06 Abandoned Park builds terraced amphitheater, 1954 Carousel, 3 canonica
   assert.equal(r4.ok, true);
   assert.equal(r4.activeRegionId, 'R04_LAKE_COUNTRY');
   assert.ok((r4.disposalStats?.geometriesDisposed ?? 0) > 10, 'R06 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
+});
+
+test('R07 Northern Lands builds Hoarfrost Ridge elevation, Horizon-4 Observatory, Borehole Shaft #4, Cold Source Glacier, Ksenia, and disposes cleanly', async () => {
+  assert.ok(
+    getNorthernLandsTerrainHeight(-42, -835) > getNorthernLandsTerrainHeight(230, -506) + 40.0,
+    'Cold Source Ice Grotto (+76m) must tower above the southern trailhead (+31m)'
+  );
+  assert.ok(
+    getNorthernLandsTerrainHeight(45, -690) > 60.0,
+    'Horizon-4 Observatory plateau must sit around +64m'
+  );
+
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R07_NORTHERN_LANDS', createNorthernLandsRegion);
+  streamer.registerRegionFactory('R06_ABANDONED_PARK', createAbandonedParkRegion);
+
+  const world = createInitialGlobalWorldState();
+  const r7 = await streamer.loadRegion('R07_NORTHERN_LANDS', world);
+  assert.equal(r7.ok, true);
+  assert.equal(r7.activeRegionId, 'R07_NORTHERN_LANDS');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const northHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createNorthernLandsRegion>>;
+  northHandle.update(0.05, 1.5, {
+    world: r7.world,
+    playerX: 45,
+    playerZ: -683,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  const interactables = northHandle.getInteractables(r7.world);
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_north_to_forest'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_north_to_park'));
+  assert.ok(interactables.some((i) => i.npcId === 'ksenia_lednyova'));
+  assert.ok(interactables.some((i) => i.collectionId === 'col_horizon4_cores'));
+  assert.ok(interactables.some((i) => i.id === 'obj_borehole_shaft_4'));
+
+  // Transition R07 -> R06 via Stone Staircase
+  const r6 = await streamer.transitionThroughGate('tp_north_to_park', r7.world);
+  assert.equal(r6.ok, true);
+  assert.equal(r6.activeRegionId, 'R06_ABANDONED_PARK');
+  assert.ok((r6.disposalStats?.geometriesDisposed ?? 0) > 10, 'R07 geometries must be disposed on unload');
 
   streamer.dispose();
   assert.equal(streamer.getDiagnostics().mountedRootCount, 0);

@@ -21,7 +21,8 @@ export interface RegionDialogueResult {
       | 'mila_mask_fate'
       | 'southern_pass_fate'
       | 'act2_bus_choice'
-      | 'park_carousel_restored';
+      | 'park_carousel_restored'
+      | 'shaft_4_policy';
     value: string;
     consequence:
       | 'belfry_rings_at_noon'
@@ -30,7 +31,8 @@ export interface RegionDialogueResult {
       | 'mila_unmasked'
       | 'pass_cleared'
       | 'eleven_released'
-      | 'park_lights_restored';
+      | 'park_lights_restored'
+      | 'shaft_4_opened';
   };
 }
 
@@ -589,6 +591,35 @@ export function buildRegionNpcDialogue(
                 decisionId: 'park_carousel_restored',
                 value: 'lit',
                 consequence: 'park_lights_restored',
+              }
+            : undefined,
+      };
+
+    case 'ksenia_lednyova':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Ты поднялся на Седой Хребет! Я Ксения Леднёва, гляциолог и руководитель станции «Горизонт-4». Отсюда вся Долина видна как единая замкнутая система.',
+              trust >= 40
+                ? 'Я расшифровала вторую дорожку катушки 1986 года: прибор отца записал голос тётушки Ро из-под погреба. Открываю решётку Буровой штольни № 4 — теперь путь в Галерею корней (R08) свободен.'
+                : 'Сейсмограф фиксирует ритмичный импульс под озером и твоей фермой. Собери керны 1978 года и кристалл Холодного Истока — и решим, что делать со штольней № 4.',
+            ]
+          : [
+              'You made it up Hoarfrost Ridge! I’m Prof. Ksenia Lednyova, glaciologist at Horizon-4 Observatory. Up here the whole Valley reads like one living circuit.',
+              trust >= 40
+                ? 'I decoded the second track on the 1986 reel—my father’s recorder caught Aunt Ro’s voice beneath the cellar. I’m unlocking Borehole Shaft #4 so the northern way into the Root Gallery (R08) is open.'
+                : 'My seismograph tracks a rhythmic pulse under Mirror Lake and your farm. Gather the 1978 cores and the Cold Source crystal and we’ll decide Shaft #4’s fate.',
+            ],
+        relationshipDelta: { trust: 16, warmth: 12, secret: 16 },
+        unlockEventId: 'evt_north_tape_decode',
+        unlockSecret: trust >= 40 ? 'ksenia_1986_voice_recording' : undefined,
+        decisionHook:
+          trust >= 40
+            ? {
+                decisionId: 'shaft_4_policy',
+                value: 'opened',
+                consequence: 'shaft_4_opened',
               }
             : undefined,
       };

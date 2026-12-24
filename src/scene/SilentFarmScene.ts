@@ -32,6 +32,7 @@ import { createGreatForestRegion } from './regions/greatForestRegion';
 import { createLakeCountryRegion } from './regions/lakeCountryRegion';
 import { createOldHighwayRegion } from './regions/oldHighwayRegion';
 import { createAbandonedParkRegion } from './regions/abandonedParkRegion';
+import { createNorthernLandsRegion } from './regions/northernLandsRegion';
 import {
   buildTransitionSignpost,
   type PlayableRegionHandle,
@@ -645,6 +646,7 @@ export function mountSilentFarmScene(
   worldStreaming.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
   worldStreaming.registerRegionFactory('R05_OLD_HIGHWAY', createOldHighwayRegion);
   worldStreaming.registerRegionFactory('R06_ABANDONED_PARK', createAbandonedParkRegion);
+  worldStreaming.registerRegionFactory('R07_NORTHERN_LANDS', createNorthernLandsRegion);
   worldStreaming.adoptMountedRegion(r01AdoptedInstance);
 
   const r01TransitionInteractables: readonly RegionInteractable[] = [
@@ -815,7 +817,9 @@ export function mountSilentFarmScene(
               ? 0
               : targetRegionId === 'R06_ABANDONED_PARK'
                 ? 72
-                : -28;
+                : targetRegionId === 'R07_NORTHERN_LANDS'
+                  ? 45
+                  : -28;
       const defZ =
         targetRegionId === 'R02_OLD_VILLAGE'
           ? 8
@@ -825,7 +829,9 @@ export function mountSilentFarmScene(
               ? 70
               : targetRegionId === 'R06_ABANDONED_PARK'
                 ? -164
-                : -68;
+                : targetRegionId === 'R07_NORTHERN_LANDS'
+                  ? -680
+                  : -68;
       const ax = arrival?.x ?? defX;
       const az = arrival?.z ?? defZ;
       const gy = applyRegionEntryTransform(ax, az, targetYaw);

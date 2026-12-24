@@ -513,6 +513,17 @@ export async function createAbandonedParkRegion(
           radius: 4.5,
         },
         {
+          id: 'tp_park_to_north',
+          kind: 'transition',
+          transitionId: 'tp_park_to_north',
+          labelRu: 'Каменная лестница → Северные земли (R07)',
+          labelEn: 'Stone Staircase → Northern Lands (R07)',
+          x: 230,
+          y: getAbandonedParkTerrainHeight(230, -444),
+          z: -444,
+          radius: 4.5,
+        },
+        {
           id: 'obj_park_carousel',
           kind: 'poi',
           labelRu: 'Центральная карусель 1954 года',
