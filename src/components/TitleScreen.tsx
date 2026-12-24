@@ -28,6 +28,7 @@ interface TitleScreenProps {
   onOpenChapters?: () => void;
   onOpenSettings: () => void;
   onToggleFullscreen: () => void;
+  onSecretTitleClick?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -43,6 +44,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenChapters,
   onOpenSettings,
   onToggleFullscreen,
+  onSecretTitleClick,
 }) => {
   const [audioState, setAudioState] = useState(() => audioEngine.getState());
 
@@ -131,7 +133,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </g>
           ))}
         </svg>
-        <h1 className={strings.gameTitle.length>13?'long':''}>{strings.gameTitle.split(' ').map((word,i)=><span key={i}>{word}</span>)}</h1>
+        <h1
+          data-testid="secret-title-unlock"
+          onClick={onSecretTitleClick}
+          className={`${strings.gameTitle.length>13?'long':''} select-none cursor-pointer`}
+        >
+          {strings.gameTitle.split(' ').map((word,i)=><span key={i}>{word}</span>)}
+        </h1>
         <div className="night-rule"><i/>✦<i/></div>
         <nav>
           <button

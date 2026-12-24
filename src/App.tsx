@@ -1,10 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { WorldRuntimeSession } from './world';
+import {
+  WorldRuntimeSession,
+  WORLD_REGISTRY,
+  type GlobalWorldState,
+  type RegionId,
+  type TransitionPointId,
+} from './world';
+import { buildRegionNpcDialogue } from './world/regionDialogues';
+import type { RegionInteractable } from './scene/regions/regionRuntime';
+import { WorldMapModal } from './components/WorldMapModal';
 import {
   advanceToNextDay,
   clearActiveRunState,
   computeDread,
+  createSecretClickTracker,
   createStateForChapter,
   discoverOuterLandmarkLore,
   fishInPond,
@@ -26,6 +36,7 @@ import {
   resolveDay20EyeChoice,
   resolveEnding,
   saveActiveRunState,
+  unlockAllChaptersProgress,
   visitMila,
   visitPukhlya,
   waterPlot,
@@ -176,6 +187,41 @@ export default function App() {
   if (!worldSessionRef.current) {
     worldSessionRef.current = new WorldRuntimeSession();
   }
+  const [worldState, setWorldState] = useState<GlobalWorldState>(() =>
+    worldSessionRef.current!.getWorldState()
+  );
+  const [showWorldMap, setShowWorldMap] = useState(false);
+  const [secretToast, setSecretToast] = useState<string | null>(null);
+  const titleSecretClickRef = useRef(createSecretClickTracker(5, 2600));
+  const pauseSecretClickRef = useRef(createSecretClickTracker(5, 2600));
+
+  const triggerSecretAllChaptersUnlock = useCallback(() => {
+    setSaveProgress((prev) => {
+      const unlocked = unlockAllChaptersProgress(prev);
+      persistSaveProgress(unlocked);
+      worldSessionRef.current?.saveMetaProgress(unlocked);
+      return unlocked;
+    });
+    audioEngine.playPureWaveChord();
+    setSecretToast(
+      isRussianFamily(appStateRef.current.language)
+        ? 'Секретный доступ открыт: доступны все 8 глав и 4 кампании'
+        : 'Secret access unlocked: all 8 chapters & 4 campaigns are now open'
+    );
+    window.setTimeout(() => setSecretToast(null), 4200);
+  }, []);
+
+  const handleSecretTitleClick = useCallback(() => {
+    if (titleSecretClickRef.current()) {
+      triggerSecretAllChaptersUnlock();
+    }
+  }, [triggerSecretAllChaptersUnlock]);
+
+  const handleSecretPauseClick = useCallback(() => {
+    if (pauseSecretClickRef.current()) {
+      triggerSecretAllChaptersUnlock();
+    }
+  }, [triggerSecretAllChaptersUnlock]);
 
   const [saveProgress, setSaveProgress] = useState<SaveProgress>(() => {
     const meta = worldSessionRef.current?.getSaveManager().loadMeta();
@@ -415,7 +461,18 @@ export default function App() {
   }, []);
   const persistRun = useCallback((snapshot: GameSimulationState) => {
     const savedV1 = saveActiveRunState(snapshot);
-    const savedV2 = worldSessionRef.current?.saveCurrentSlot(snapshot) ?? true;
+    const pt = sceneBridgeRef.current?.getPlayerTransform();
+    const sess = worldSessionRef.current;
+    if (sess && pt) {
+      const cur = sess.getWorldState();
+      sess.replaceWorldState({
+        ...cur,
+        currentRegion: pt.regionId,
+        playerPosition: { x: pt.x, y: pt.y, z: pt.z },
+        playerYaw: pt.yaw,
+      });
+    }
+    const savedV2 = sess?.saveCurrentSlot(snapshot) ?? true;
     const saved = savedV1 || savedV2;
     sessionRun.current = saved ? null : snapshot;
     setSaveFailed(!saved);
@@ -594,6 +651,7 @@ export default function App() {
     screenState,
     showChapters,
     showSettings,
+    showWorldMap,
     activeDialogue,
     showDiary,
     showEvening,
@@ -1357,6 +1415,137 @@ export default function App() {
     []
   );
 
+  const handleRegionTransitioned = useCallback(
+    (info: {
+      regionId: RegionId;
+      world: GlobalWorldState;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+    }) => {
+      const sess = worldSessionRef.current;
+      const curSim = appStateRef.current.sim;
+      const updated: GlobalWorldState = {
+        ...info.world,
+        currentRegion: info.regionId,
+        playerPosition: { x: info.x, y: info.y, z: info.z },
+        playerYaw: info.yaw,
+      };
+      if (sess) {
+        sess.replaceWorldState(updated);
+        sess.saveCurrentSlot(curSim);
+      }
+      setWorldState(updated);
+      const regDef = WORLD_REGISTRY[info.regionId];
+      const ru = isRussianFamily(appStateRef.current.language);
+      setDayBanner(ru ? regDef.nameRu : regDef.nameEn);
+      window.setTimeout(() => setDayBanner(null), 3200);
+    },
+    []
+  );
+
+  const handleRegionInteract = useCallback((item: RegionInteractable) => {
+    const sess = worldSessionRef.current;
+    const { language: curLang, sim: curSim } = appStateRef.current;
+    const ru = isRussianFamily(curLang);
+    if (!sess) return;
+
+    if (item.kind === 'npc' && item.npcId) {
+      const dlg = buildRegionNpcDialogue(item.npcId, sess.getWorldState(), ru);
+      let nextWorld = sess.changeRelationship(
+        {
+          npcId: item.npcId,
+          delta: dlg.relationshipDelta,
+          reason: `talk_${item.npcId}`,
+          day: curSim.day,
+          propagateToPeers: true,
+        },
+        curSim.unlockedArtifacts
+      );
+      if (dlg.decisionHook) {
+        nextWorld = sess.applyDecision(
+          dlg.decisionHook.decisionId,
+          dlg.decisionHook.value,
+          [dlg.decisionHook.consequence],
+          undefined,
+          curSim
+        );
+      }
+      if (dlg.unlockEventId) {
+        nextWorld = sess.triggerAndCompleteEvent(dlg.unlockEventId, curSim.unlockedArtifacts);
+      }
+      if (dlg.unlockSecret && !nextWorld.discoveredSecrets.includes(dlg.unlockSecret)) {
+        nextWorld = {
+          ...nextWorld,
+          discoveredSecrets: [...nextWorld.discoveredSecrets, dlg.unlockSecret],
+        };
+        sess.replaceWorldState(nextWorld);
+      }
+      sess.saveCurrentSlot(curSim);
+      setWorldState(nextWorld);
+      sceneBridgeRef.current?.setWorldState(nextWorld);
+      audioEngine.playUiClick();
+      setActiveDialogue({
+        speakerId: 'narrator',
+        speakerName: dlg.speakerName,
+        lines: dlg.lines,
+      });
+      return;
+    }
+
+    // Regional POI, Collectible, or Hidden Secret inspection!
+    let nextWorld = sess.getWorldState();
+    const regionId = nextWorld.currentRegion;
+    const regState = nextWorld.regions[regionId];
+    const discoveredObjects = regState.discoveredObjects.includes(item.id)
+      ? regState.discoveredObjects
+      : [...regState.discoveredObjects, item.id];
+
+    const discoveredCollections = { ...regState.discoveredCollections };
+    if (item.collectionId && item.collectionItemId) {
+      const prevCol = discoveredCollections[item.collectionId] ?? [];
+      if (!prevCol.includes(item.collectionItemId)) {
+        discoveredCollections[item.collectionId] = [...prevCol, item.collectionItemId];
+      }
+    }
+
+    const discoveredSecrets =
+      item.secretId && !nextWorld.discoveredSecrets.includes(item.secretId)
+        ? [...nextWorld.discoveredSecrets, item.secretId]
+        : nextWorld.discoveredSecrets;
+
+    nextWorld = {
+      ...nextWorld,
+      discoveredSecrets,
+      regions: {
+        ...nextWorld.regions,
+        [regionId]: {
+          ...regState,
+          discoveredObjects,
+          discoveredCollections,
+        },
+      },
+    };
+    sess.replaceWorldState(nextWorld);
+    if (item.eventId) {
+      nextWorld = sess.triggerAndCompleteEvent(item.eventId, curSim.unlockedArtifacts);
+    }
+    sess.saveCurrentSlot(curSim);
+    setWorldState(nextWorld);
+    sceneBridgeRef.current?.setWorldState(nextWorld);
+    audioEngine.playLeafRustle();
+
+    const lines = ru
+      ? item.inspectRu ?? [item.labelRu]
+      : item.inspectEn ?? [item.labelEn];
+    setActiveDialogue({
+      speakerId: 'narrator',
+      speakerName: ru ? item.labelRu : item.labelEn,
+      lines,
+    });
+  }, []);
+
   // Scene callbacks ref (prevents tearing down WebGL on React re-render)
   const callbacksRef = useRef<SceneCallbacks>({
     onInteract: handleWorldInteract,
@@ -1368,6 +1557,8 @@ export default function App() {
     onPlayerNearChickensFast: handleNearChickensFast,
     onDay12EyePhase: handleDay12EyePhaseBridge,
     onNeighborHintUpdate: handleNeighborHintUpdateBridge,
+    onRegionInteract: handleRegionInteract,
+    onRegionTransitioned: handleRegionTransitioned,
   });
 
   const handleSelectPattern = useCallback((pattern: HudPatternId) => {
@@ -1473,6 +1664,23 @@ export default function App() {
     }
     sceneBridgeRef.current = bridge;
 
+    // Restore saved player region & exact position from Save v2 slot cleanly on reload!
+    const restoredWorld = worldSessionRef.current?.getWorldState();
+    if (
+      restoredWorld &&
+      !hasUrlOverride &&
+      (restoredWorld.currentRegion === 'R02_OLD_VILLAGE' ||
+        restoredWorld.currentRegion === 'R03_GREAT_FOREST')
+    ) {
+      bridge.setWorldState(restoredWorld);
+      void bridge.enterRegion(restoredWorld.currentRegion, {
+        x: restoredWorld.playerPosition.x,
+        y: restoredWorld.playerPosition.y,
+        z: restoredWorld.playerPosition.z,
+        yaw: restoredWorld.playerYaw,
+      });
+    }
+
     const params = new URLSearchParams(window.location.search);
     const reqInterior = params.get('interior') as InteriorId | null;
     if (
@@ -1515,9 +1723,53 @@ export default function App() {
     const nextWorld = worldSessionRef.current?.syncFromLegacySim(sim);
     sceneBridgeRef.current?.setGameState(sim, screenState);
     if (nextWorld) {
+      setWorldState(nextWorld);
       sceneBridgeRef.current?.setWorldState(nextWorld);
     }
   }, [sim, screenState, worldRequested]);
+
+  // Continuous live Valley clock driving real NPC schedules, lighting, and time-based events
+  useEffect(() => {
+    if (screenState !== 'playing' || showWorldMap) return;
+    const id = window.setInterval(() => {
+      const sess = worldSessionRef.current;
+      if (!sess) return;
+      const next = sess.advanceTime(1, appStateRef.current.sim);
+      setWorldState(next);
+      sceneBridgeRef.current?.setWorldState(next);
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [screenState, showWorldMap]);
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __SILENT_FARM_WORLD_CTL__?: {
+        advanceMinutes: (minutes: number) => GlobalWorldState | null;
+        getWorldState: () => GlobalWorldState | null;
+        saveNow: () => boolean;
+      };
+    };
+    win.__SILENT_FARM_WORLD_CTL__ = {
+      advanceMinutes(minutes: number) {
+        const sess = worldSessionRef.current;
+        if (!sess) return null;
+        const next = sess.advanceTime(minutes, appStateRef.current.sim);
+        setWorldState(next);
+        sceneBridgeRef.current?.setWorldState(next);
+        return next;
+      },
+      getWorldState() {
+        return worldSessionRef.current?.getWorldState() ?? null;
+      },
+      saveNow() {
+        persistRun(appStateRef.current.sim);
+        return true;
+      },
+    };
+    return () => {
+      delete win.__SILENT_FARM_WORLD_CTL__;
+    };
+  }, [persistRun]);
 
   useEffect(() => {
     worldSessionRef.current?.saveMetaProgress(saveProgress);
@@ -1595,6 +1847,7 @@ export default function App() {
     screenState,
     showChapters,
     showSettings,
+    showWorldMap,
     activeDialogue,
     showDiary,
     showEvening,
@@ -1663,8 +1916,23 @@ export default function App() {
       }
 
       if (r.screenState === 'playing') {
+        if (e.code === 'KeyM') {
+          if (e.target instanceof Element && e.target.closest('input,textarea,select')) return;
+          e.preventDefault();
+          audioEngine.playUiClick();
+          setShowWorldMap((prev) => !prev);
+          return;
+        }
         if (e.code === r.bindings.pause || e.code === 'KeyP') {
-          if (r.activeDialogue || r.showDiary || r.showEvening || r.showSettings || r.showChapters) {
+          if (
+            r.showWorldMap ||
+            r.activeDialogue ||
+            r.showDiary ||
+            r.showEvening ||
+            r.showSettings ||
+            r.showChapters
+          ) {
+            setShowWorldMap(false);
             setActiveDialogue(null);
             setShowDiary(false);
             setShowEvening(false);
@@ -2066,6 +2334,7 @@ export default function App() {
           onOpenChapters={handleOpenChapters}
           onOpenSettings={() => setShowSettings(true)}
           onToggleFullscreen={toggleFullscreen}
+          onSecretTitleClick={handleSecretTitleClick}
         />
       )}
 
@@ -2080,6 +2349,8 @@ export default function App() {
           inputMode={isMobile && inputMode !== 'gamepad' ? 'touch' : inputMode}
           worldPrompt={worldPrompt}
           minimapDots={minimapDots}
+          currentRegion={worldState.currentRegion}
+          onOpenWorldMap={() => setShowWorldMap(true)}
           selectedPattern={selectedPattern}
           onSelectPattern={handleSelectPattern}
           onTriggerPattern={handleTriggerPattern}
@@ -2196,7 +2467,29 @@ export default function App() {
               : startSpecificChapter(sim.chapter)
           }
           onReturnTitle={handleReturnTitle}
+          onSecretPauseClick={handleSecretPauseClick}
         />
+      )}
+
+      {showWorldMap && screenState === 'playing' && (
+        <WorldMapModal
+          world={worldState}
+          ru={isRussianFamily(language)}
+          onClose={() => setShowWorldMap(false)}
+          onTravelTransition={(tpId: TransitionPointId) => {
+            void sceneBridgeRef.current?.transitionThroughGate(tpId);
+          }}
+        />
+      )}
+
+      {secretToast && (
+        <div
+          data-testid="secret-unlock-toast"
+          role="status"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-xl border border-amber-300/60 bg-slate-950/92 text-amber-200 font-display text-sm shadow-2xl"
+        >
+          {secretToast}
+        </div>
       )}
 
       {showChapters && (

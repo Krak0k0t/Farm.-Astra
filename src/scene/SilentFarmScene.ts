@@ -19,10 +19,21 @@ import {
   NPC_IDS,
   REGION_IDS,
   WorldStreamingController,
+  createInitialGlobalWorldState,
   getEffectiveDreadForRenderer,
+  getTransitionPoint,
   type GlobalWorldState,
+  type RegionId,
   type StreamingDiagnostics,
+  type TransitionPointId,
 } from '../world';
+import { createOldVillageRegion } from './regions/oldVillageRegion';
+import { createGreatForestRegion } from './regions/greatForestRegion';
+import {
+  buildTransitionSignpost,
+  type PlayableRegionHandle,
+  type RegionInteractable,
+} from './regions/regionRuntime';
 import {
   getInteriorArithmetic,
   InteriorSpecialActionId,
@@ -327,6 +338,15 @@ export interface SceneCallbacks {
     screenY: number;
   }) => void;
   onInputModeChange?: (mode: InputMode) => void;
+  onRegionInteract?: (item: RegionInteractable) => void;
+  onRegionTransitioned?: (info: {
+    regionId: RegionId;
+    world: GlobalWorldState;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+  }) => void;
 }
 
 export interface ExternalSceneState {
@@ -339,6 +359,12 @@ export interface SceneExternalBridge {
   setGameState: (sim: GameSimulationState, screen: GameScreenState) => void;
   setWorldState: (world: GlobalWorldState) => void;
   getStreamingDiagnostics: () => StreamingDiagnostics;
+  transitionThroughGate: (transitionId: TransitionPointId) => Promise<boolean>;
+  enterRegion: (
+    regionId: RegionId,
+    arrival?: { x: number; y?: number; z: number; yaw?: number }
+  ) => Promise<boolean>;
+  getPlayerTransform: () => { regionId: RegionId; x: number; y: number; z: number; yaw: number };
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   setKeyBindings: (bindings: KeyBindings) => void;
   setPattern: (pattern: HudPatternId) => void;
@@ -492,11 +518,18 @@ export function mountSilentFarmScene(
     pitch: 0,
     roll: 0,
   });
+  let activeStreamedRegion: PlayableRegionHandle | null = null;
+  const _regionColScratch = { x: 0, z: 0 };
+  const regionMinimapPool: MinimapDot[] = [];
+  let lastRegionMinimapEmit = -10;
+
   const sampleCachedGroundY = (cache: CharacterTerrainCache, x: number, z: number): number => {
     if (Math.abs(x - cache.groundX) > 0.002 || Math.abs(z - cache.groundZ) > 0.002) {
       cache.groundX = x;
       cache.groundZ = z;
-      cache.groundY = getMeadowTerrainHeight(x, z);
+      cache.groundY = activeStreamedRegion
+        ? activeStreamedRegion.getTerrainHeight(x, z)
+        : getMeadowTerrainHeight(x, z);
     }
     return cache.groundY;
   };
@@ -578,24 +611,220 @@ export function mountSilentFarmScene(
   const scene = new THREE.Scene();
   const outdoorRoot = new THREE.Group();
   scene.add(outdoorRoot);
-  let activeWorldState: GlobalWorldState | null = null;
-  const worldStreaming = new WorldStreamingController();
-  worldStreaming.adoptMountedRegion({
-    regionId: 'R01_QUIET_MEADOW',
+  // Physical road signposts on Quiet Meadow leading to R02 Old Village & R03 Great Forest
+  outdoorRoot.add(
+    buildTransitionSignpost(-58, getMeadowTerrainHeight(-58, 8), 8, -Math.PI / 2, 0xffe49e)
+  );
+  outdoorRoot.add(
+    buildTransitionSignpost(-28, getMeadowTerrainHeight(-28, -56), -56, 0, 0x9ce3b4)
+  );
+
+  let activeWorldState: GlobalWorldState = createInitialGlobalWorldState();
+  const worldStreaming = new WorldStreamingController(scene);
+  const r01AdoptedInstance = {
+    regionId: 'R01_QUIET_MEADOW' as const,
     rootGroup: outdoorRoot,
-    activeNpcIds: ['mila', 'pukhlya', 'watcher', 'seventh_hen'],
+    activeNpcIds: ['mila', 'pukhlya', 'watcher', 'seventh_hen'] as const,
     captureRuntimeSnapshot: () => ({ day: simState.day, dread: cachedDreadBase }),
-  });
+  };
+  worldStreaming.registerRegionFactory('R02_OLD_VILLAGE', createOldVillageRegion);
+  worldStreaming.registerRegionFactory('R03_GREAT_FOREST', createGreatForestRegion);
+  worldStreaming.adoptMountedRegion(r01AdoptedInstance);
+
+  const r01TransitionInteractables: readonly RegionInteractable[] = [
+    {
+      id: 'tp_meadow_to_village',
+      kind: 'transition',
+      transitionId: 'tp_meadow_to_village',
+      labelRu: 'Старая деревня — Бережки (R02)',
+      labelEn: 'Old Village — Berezhki (R02)',
+      x: -58,
+      y: getMeadowTerrainHeight(-58, 8),
+      z: 8,
+      radius: 4.5,
+    },
+    {
+      id: 'tp_meadow_to_forest',
+      kind: 'transition',
+      transitionId: 'tp_meadow_to_forest',
+      labelRu: 'Большой лес — Шумящий Бор (R03)',
+      labelEn: 'Great Forest — Whispering Pinewood (R03)',
+      x: -28,
+      y: getMeadowTerrainHeight(-28, -56),
+      z: -56,
+      radius: 4.5,
+    },
+  ];
+
+  let transitionBusy = false;
+  const applyRegionEntryTransform = (x: number, z: number, yaw: number) => {
+    garrTerrainCache.groundX = 1e9;
+    garrTerrainCache.groundZ = 1e9;
+    const gy = activeStreamedRegion
+      ? activeStreamedRegion.getTerrainHeight(x, z)
+      : getMeadowTerrainHeight(x, z);
+    garr.group.position.set(x, gy, z);
+    garr.group.rotation.y = yaw;
+    playerVelY = 0;
+    isGrounded = true;
+    const backX = -Math.sin(yaw) * 8.5;
+    const backZ = -Math.cos(yaw) * 8.5;
+    camera.position.set(x + backX, gy + 4.8, z + backZ);
+    controls.target.set(x, gy + 1.35, z);
+    controls.update();
+    lastRegionMinimapEmit = -10;
+    return gy;
+  };
+
+  const enterRegionInternal = async (
+    targetRegionId: RegionId,
+    arrival?: { x: number; y?: number; z: number; yaw?: number }
+  ): Promise<boolean> => {
+    if (transitionBusy) return false;
+    transitionBusy = true;
+    try {
+      if (targetRegionId === 'R01_QUIET_MEADOW') {
+        // Unload active streamed R02/R03 cleanly (disposing its GPU geometries & saving snapshot!)
+        if (activeStreamedRegion) {
+          const prevSnap = activeStreamedRegion.captureRuntimeSnapshot?.() ?? {};
+          const prevId = activeStreamedRegion.regionId;
+          activeWorldState = {
+            ...activeWorldState,
+            regions: {
+              ...activeWorldState.regions,
+              [prevId]: {
+                ...activeWorldState.regions[prevId],
+                runtimeSnapshot: {
+                  ...activeWorldState.regions[prevId].runtimeSnapshot,
+                  ...prevSnap,
+                },
+              },
+            },
+          };
+          worldStreaming.adoptMountedRegion(r01AdoptedInstance);
+          activeStreamedRegion = null;
+        }
+        outdoorRoot.visible = true;
+        const ax = arrival?.x ?? 0;
+        const az = arrival?.z ?? 2;
+        const ayaw = arrival?.yaw ?? 0;
+        const gy = applyRegionEntryTransform(ax, az, ayaw);
+        activeWorldState = {
+          ...activeWorldState,
+          currentRegion: 'R01_QUIET_MEADOW',
+          playerPosition: { x: ax, y: gy, z: az },
+          playerYaw: ayaw,
+        };
+        callbacksRef.current.onRegionTransitioned?.({
+          regionId: 'R01_QUIET_MEADOW',
+          world: activeWorldState,
+          x: ax,
+          y: gy,
+          z: az,
+          yaw: ayaw,
+        });
+        return true;
+      }
+
+      if (!worldStreaming.hasRegionFactory(targetRegionId)) {
+        return false;
+      }
+
+      // Preserve Quiet Meadow cleanly in memory while streaming R02 or R03
+      if (!activeStreamedRegion) {
+        outdoorRoot.visible = false;
+        // Detach R01 adoption safely without disposing Quiet Meadow's outdoorRoot!
+        (worldStreaming as unknown as { activeInstance: unknown }).activeInstance = null;
+      }
+
+      const targetYaw = arrival?.yaw ?? 0;
+      const res = await worldStreaming.loadRegion(
+        targetRegionId,
+        activeWorldState,
+        arrival ? { position: { x: arrival.x, y: arrival.y ?? 0, z: arrival.z }, yaw: targetYaw } : undefined
+      );
+
+      if (!res.ok) {
+        if (!activeStreamedRegion) {
+          outdoorRoot.visible = true;
+          worldStreaming.adoptMountedRegion(r01AdoptedInstance);
+        }
+        return false;
+      }
+
+      activeStreamedRegion = worldStreaming.getActiveInstance() as PlayableRegionHandle | null;
+      activeWorldState = res.world;
+      const defX = targetRegionId === 'R02_OLD_VILLAGE' ? -68 : -28;
+      const defZ = targetRegionId === 'R02_OLD_VILLAGE' ? 8 : -68;
+      const ax = arrival?.x ?? defX;
+      const az = arrival?.z ?? defZ;
+      const gy = applyRegionEntryTransform(ax, az, targetYaw);
+      activeWorldState = {
+        ...activeWorldState,
+        currentRegion: targetRegionId,
+        playerPosition: { x: ax, y: gy, z: az },
+        playerYaw: targetYaw,
+      };
+      callbacksRef.current.onRegionTransitioned?.({
+        regionId: targetRegionId,
+        world: activeWorldState,
+        x: ax,
+        y: gy,
+        z: az,
+        yaw: targetYaw,
+      });
+      return true;
+    } finally {
+      transitionBusy = false;
+    }
+  };
+
+  const transitionThroughGateInternal = async (transitionId: TransitionPointId): Promise<boolean> => {
+    const tp = getTransitionPoint(transitionId);
+    if (!tp) return false;
+    const dest = getTransitionPoint(tp.targetTransitionId);
+    const offsetX = dest ? Math.sin(dest.arrivalYaw) * 4.5 : 0;
+    const offsetZ = dest ? Math.cos(dest.arrivalYaw) * 4.5 : 0;
+    return enterRegionInternal(
+      tp.toRegion,
+      dest
+        ? {
+            x: dest.position.x + offsetX,
+            y: dest.position.y,
+            z: dest.position.z + offsetZ,
+            yaw: dest.arrivalYaw,
+          }
+        : undefined
+    );
+  };
+
   const globalWin = window as unknown as {
     __SILENT_FARM_WORLD__?: () => Record<string, unknown>;
+    __SILENT_FARM_DEBUG__?: Record<string, unknown>;
   };
   globalWin.__SILENT_FARM_WORLD__ = () => ({
-    activeRegion: activeWorldState?.currentRegion ?? worldStreaming.getActiveRegionId(),
+    activeRegion: activeStreamedRegion?.regionId ?? 'R01_QUIET_MEADOW',
     registeredRegions: REGION_IDS.length,
     registeredNpcs: NPC_IDS.length,
-    season: activeWorldState?.time.season ?? 'autumn',
-    rootMemoryPhase: activeWorldState?.rootMemory.phase ?? 'phase_0_sleep',
-    driftLevel: activeWorldState?.rootMemory.driftLevel ?? cachedDreadBase,
+    season: activeWorldState.time.season,
+    minuteOfDay: activeWorldState.time.minuteOfDay,
+    weather: activeWorldState.weather,
+    rootMemoryPhase: activeWorldState.rootMemory.phase,
+    driftLevel: activeWorldState.rootMemory.driftLevel,
+    playerPos: {
+      x: Math.round(garr.group.position.x * 10) / 10,
+      y: Math.round(garr.group.position.y * 10) / 10,
+      z: Math.round(garr.group.position.z * 10) / 10,
+    },
+    activeRegionInteractables: activeStreamedRegion
+      ? activeStreamedRegion.getInteractables(activeWorldState).map((it) => ({
+          id: it.id,
+          kind: it.kind,
+          x: Math.round(it.x * 10) / 10,
+          z: Math.round(it.z * 10) / 10,
+          npcId: it.npcId ?? null,
+        }))
+      : r01TransitionInteractables.map((it) => ({ id: it.id, kind: it.kind, x: it.x, z: it.z })),
     streaming: worldStreaming.getDiagnostics(),
     rendererInfo: {
       calls: renderer.info.render.calls,
@@ -604,6 +833,17 @@ export function mountSilentFarmScene(
       textures: renderer.info.memory.textures,
     },
   });
+  globalWin.__SILENT_FARM_DEBUG__ = {
+    transitionThroughGate: transitionThroughGateInternal,
+    enterRegion: enterRegionInternal,
+    teleportTo: (x: number, z: number, yaw = 0) => applyRegionEntryTransform(x, z, yaw),
+    setCameraLook: (cx: number, cy: number, cz: number, tx: number, ty: number, tz: number) => {
+      camera.position.set(cx, cy, cz);
+      controls.target.set(tx, ty, tz);
+      controls.update();
+    },
+    interactCurrent: () => triggerNearestInteractInternal(),
+  };
   const skyColor = new THREE.Color(0xb8d4e3);
   scene.background = skyColor.clone();
   scene.fog = new THREE.FogExp2(0xb8d4e3, 0.0085);
@@ -3287,6 +3527,40 @@ export function mountSilentFarmScene(
       }
       return;
     }
+    if (activeStreamedRegion) {
+      const regItems = activeStreamedRegion.getInteractables(activeWorldState);
+      let bestItem: RegionInteractable | null = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < regItems.length; i++) {
+        const it = regItems[i];
+        const d = Math.hypot(garr.group.position.x - it.x, garr.group.position.z - it.z);
+        if (d <= it.radius && d < bestDist) {
+          bestDist = d;
+          bestItem = it;
+        }
+      }
+      if (bestItem) {
+        interactReachTimer = 0.52;
+        if (bestItem.kind === 'transition' && bestItem.transitionId) {
+          void transitionThroughGateInternal(bestItem.transitionId);
+        } else {
+          callbacksRef.current.onRegionInteract?.(bestItem);
+        }
+      }
+      return;
+    }
+
+    // Check R01 physical transition signposts (Quiet Meadow -> Old Village / Great Forest)
+    for (let i = 0; i < r01TransitionInteractables.length; i++) {
+      const gate = r01TransitionInteractables[i];
+      const d = Math.hypot(garr.group.position.x - gate.x, garr.group.position.z - gate.z);
+      if (d <= gate.radius && gate.transitionId) {
+        interactReachTimer = 0.52;
+        void transitionThroughGateInternal(gate.transitionId);
+        return;
+      }
+    }
+
     let nearest: { kind: InteractionTargetKind; id?: number; dist: number } | null = null;
     for (const m of markers) {
       if (!m.mesh.visible) continue;
@@ -3716,28 +3990,55 @@ export function mountSilentFarmScene(
           ? 'mila_prequel'
           : 'main';
     const biomeCfg = BIOME_ATMOSPHERE[biomeKey];
-    if(!activeInteriorId && screenState==='playing')valley.update(dt,graphicsQuality,isWinterBiome);
+    if (!activeInteriorId && screenState === 'playing') {
+      if (activeStreamedRegion) {
+        activeStreamedRegion.update(dt, elapsed, {
+          world: activeWorldState,
+          playerX: garr.group.position.x,
+          playerZ: garr.group.position.z,
+          playerSpeed: curMoveSpeed,
+          speakingNpcId,
+        });
+      } else {
+        valley.update(dt, graphicsQuality, isWinterBiome);
+      }
+    }
+    skyDome.position.set(garr.group.position.x, 0, garr.group.position.z);
     const daySky = _color.setHex(biomeCfg.daySkyHex);
     const dreadBlend = Math.min(1, dread * 0.65 + (isEvening ? 0.5 : 0));
-    skyColor.setRGB(
-      THREE.MathUtils.lerp(daySky.r, biomeCfg.duskR, dreadBlend),
-      THREE.MathUtils.lerp(daySky.g, biomeCfg.duskG, dreadBlend),
-      THREE.MathUtils.lerp(daySky.b, biomeCfg.duskB, dreadBlend)
-    );
-    (scene.background as THREE.Color).copy(skyColor);
-    skyDome.visible = activeInteriorId === null;
-    skyUniforms.uHorizonColor.value.copy(skyColor);
-    skyUniforms.uZenithColor.value.setRGB(
-      THREE.MathUtils.lerp(biomeCfg.zenithR, 0.07, dreadBlend),
-      THREE.MathUtils.lerp(biomeCfg.zenithG, 0.06, dreadBlend),
-      THREE.MathUtils.lerp(biomeCfg.zenithB, 0.16, dreadBlend)
-    );
-    skyUniforms.uWarmBand.value =
-      (isEvening ? 0.14 : THREE.MathUtils.lerp(biomeCfg.warmBand, 0.06, dread)) +
-      (simState.carryingEmber ? 0.08 : 0);
-    if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(skyColor);
-      scene.fog.density = .009 + biomeCfg.baseFog + dread * 0.01 + (isEvening ? 0.006 : 0);
+    if (activeStreamedRegion && activeInteriorId === null) {
+      const regAtmo = activeStreamedRegion.getAtmosphere(activeWorldState);
+      skyColor.setHex(regAtmo.skyColorHex);
+      (scene.background as THREE.Color).copy(skyColor);
+      skyDome.visible = true;
+      skyUniforms.uHorizonColor.value.copy(skyColor);
+      skyUniforms.uZenithColor.value.setHex(regAtmo.zenithColorHex);
+      skyUniforms.uWarmBand.value = isEvening ? 0.14 : 0.24;
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.setHex(regAtmo.fogColorHex);
+        scene.fog.density = regAtmo.fogDensity;
+      }
+    } else {
+      skyColor.setRGB(
+        THREE.MathUtils.lerp(daySky.r, biomeCfg.duskR, dreadBlend),
+        THREE.MathUtils.lerp(daySky.g, biomeCfg.duskG, dreadBlend),
+        THREE.MathUtils.lerp(daySky.b, biomeCfg.duskB, dreadBlend)
+      );
+      (scene.background as THREE.Color).copy(skyColor);
+      skyDome.visible = activeInteriorId === null;
+      skyUniforms.uHorizonColor.value.copy(skyColor);
+      skyUniforms.uZenithColor.value.setRGB(
+        THREE.MathUtils.lerp(biomeCfg.zenithR, 0.07, dreadBlend),
+        THREE.MathUtils.lerp(biomeCfg.zenithG, 0.06, dreadBlend),
+        THREE.MathUtils.lerp(biomeCfg.zenithB, 0.16, dreadBlend)
+      );
+      skyUniforms.uWarmBand.value =
+        (isEvening ? 0.14 : THREE.MathUtils.lerp(biomeCfg.warmBand, 0.06, dread)) +
+        (simState.carryingEmber ? 0.08 : 0);
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.copy(skyColor);
+        scene.fog.density = .009 + biomeCfg.baseFog + dread * 0.01 + (isEvening ? 0.006 : 0);
+      }
     }
 
     // Pond darkening on Day 12+ & dynamic caustic surface shimmer (outdoor only)
@@ -3788,10 +4089,24 @@ export function mountSilentFarmScene(
       sunX = THREE.MathUtils.lerp(sunX, _v1.x, turnAmt);
       sunZ = THREE.MathUtils.lerp(sunZ, _v1.z, turnAmt);
     }
-    keyLight.position.set(sunX, sunElev, sunZ);
-    skyUniforms.uSunDir.value.set(sunX, sunElev, sunZ).normalize();
-    keyLight.color.setHex(biomeCfg.sunHex);
-    keyLight.intensity = (isEvening ? 0.58 : 1.85 - dread * 0.44) * (isWinterBiome ? 0.92 : 1.0);
+    if (activeStreamedRegion) {
+      const regAtmo = activeStreamedRegion.getAtmosphere(activeWorldState);
+      keyLight.target.position.set(garr.group.position.x, garr.group.position.y, garr.group.position.z);
+      keyLight.position.set(
+        garr.group.position.x + sunX * 1.4,
+        garr.group.position.y + sunElev * 1.6,
+        garr.group.position.z + sunZ * 1.4
+      );
+      skyUniforms.uSunDir.value.set(sunX, sunElev, sunZ).normalize();
+      keyLight.color.setHex(regAtmo.sunTintHex);
+      keyLight.intensity = regAtmo.sunIntensity;
+    } else {
+      keyLight.target.position.set(0, 0, 0);
+      keyLight.position.set(sunX, sunElev, sunZ);
+      skyUniforms.uSunDir.value.set(sunX, sunElev, sunZ).normalize();
+      keyLight.color.setHex(biomeCfg.sunHex);
+      keyLight.intensity = (isEvening ? 0.58 : 1.85 - dread * 0.44) * (isWinterBiome ? 0.92 : 1.0);
+    }
     porchLight.color.setHex(isWinterBiome ? 0xffae52 : 0xf5a94c);
     porchLight.intensity =
       (isEvening ? 1.18 : 0.54) +
@@ -4456,8 +4771,8 @@ export function mountSilentFarmScene(
       else frameId = requestAnimationFrame(tick);
       return;
     } else {
-      outdoorRoot.visible = true;
-      porchLight.visible = porchLight.intensity > 0.001;
+      outdoorRoot.visible = activeStreamedRegion === null;
+      porchLight.visible = activeStreamedRegion === null && porchLight.intensity > 0.001;
       keyLight.castShadow = !isSoftwareGl && (graphicsQuality === 'high' || graphicsQuality === 'ultra');
       interiorRig.group.visible = false;
       deleteDatasetIfPresent('interiorPlayer');
@@ -4618,11 +4933,13 @@ export function mountSilentFarmScene(
         }
       }
 
-      // Shallow pond & eastern meadow brook swimming zones
+      // Shallow pond & eastern meadow brook swimming zones (Quiet Meadow only)
       const isInCentralPond =
+        !activeStreamedRegion &&
         Math.hypot((garr.group.position.x - 7.6) / 3.15, (garr.group.position.z - 4.6) / 2.45) < 0.94;
       const waterSurfaceY = isInCentralPond ? 0.04 : -0.18;
       inWaterSwim =
+        !activeStreamedRegion &&
         !flyGlideActive &&
         isInMeadowWater(garr.group.position.x, garr.group.position.z) &&
         garr.group.position.y < waterSurfaceY + 0.25;
@@ -4673,16 +4990,24 @@ export function mountSilentFarmScene(
         _v4.copy(_v3).multiplyScalar(targetSpeed);
 
         const stepDist = curMoveSpeed * dt;
-        garr.group.position.x = THREE.MathUtils.clamp(
-          garr.group.position.x + _v3.x * stepDist,
-          WORLD_BOUNDS.minX + 0.5,
-          WORLD_BOUNDS.maxX - 0.5
-        );
-        garr.group.position.z = THREE.MathUtils.clamp(
-          garr.group.position.z + _v3.z * stepDist,
-          WORLD_BOUNDS.minZ + 0.5,
-          WORLD_BOUNDS.maxZ - 0.5
-        );
+        const candX = garr.group.position.x + _v3.x * stepDist;
+        const candZ = garr.group.position.z + _v3.z * stepDist;
+        if (activeStreamedRegion) {
+          activeStreamedRegion.resolveCollision(candX, candZ, 0.55, _regionColScratch);
+          garr.group.position.x = _regionColScratch.x;
+          garr.group.position.z = _regionColScratch.z;
+        } else {
+          garr.group.position.x = THREE.MathUtils.clamp(
+            candX,
+            WORLD_BOUNDS.minX + 0.5,
+            WORLD_BOUNDS.maxX - 0.5
+          );
+          garr.group.position.z = THREE.MathUtils.clamp(
+            candZ,
+            WORLD_BOUNDS.minZ + 0.5,
+            WORLD_BOUNDS.maxZ - 0.5
+          );
+        }
 
         const targetYaw = Math.atan2(_v3.x, _v3.z);
         let diff = targetYaw - garr.group.rotation.y;
@@ -6067,84 +6392,168 @@ export function mountSilentFarmScene(
     }
 
     if (callbacksRef.current.onWorldPromptUpdate) {
-      let nearestM: (typeof markers)[number] | null = null;
-      let nearestDist = 4.0;
-      if (screenState === 'playing' && simState.hintsEnabled) {
-        for (let mi = 0; mi < markers.length; mi++) {
-          const m = markers[mi];
-          if (!m.mesh.visible) continue;
-          const d = garr.group.position.distanceTo(m.mesh.position);
-          if (d < nearestDist) {
-            nearestDist = d;
-            nearestM = m;
+      if (activeStreamedRegion && screenState === 'playing') {
+        const regItems = activeStreamedRegion.getInteractables(activeWorldState);
+        let bestIt: RegionInteractable | null = null;
+        let bestD = Infinity;
+        for (let ri = 0; ri < regItems.length; ri++) {
+          const it = regItems[ri];
+          const d = Math.hypot(garr.group.position.x - it.x, garr.group.position.z - it.z);
+          if (d <= it.radius && d < bestD) {
+            bestD = d;
+            bestIt = it;
           }
         }
-      }
-      if (nearestM) {
-        _v4.set(nearestM.mesh.position.x, nearestM.mesh.position.y + 1.45, nearestM.mesh.position.z);
-        _v4.project(camera);
-        const viewW = cachedViewW;
-        const viewH = cachedViewH;
-        const sx = Math.round((_v4.x * 0.5 + 0.5) * viewW);
-        const sy = Math.round((-_v4.y * 0.5 + 0.5) * viewH);
-        const inFront = _v4.z <= 1 && sx > 24 && sx < viewW - 24 && sy > 24 && sy < viewH - 24;
-        if (inFront) {
-          const moved =
-            !lastWorldPrompt.visible ||
-            lastWorldPrompt.kind !== nearestM.kind ||
-            lastWorldPrompt.id !== nearestM.id ||
-            lastWorldPrompt.label !== nearestM.label ||
-            Math.abs(sx - lastWorldPrompt.screenX) >= 3 ||
-            Math.abs(sy - lastWorldPrompt.screenY) >= 3;
-          if (moved) {
-            lastWorldPrompt.visible = true;
-            lastWorldPrompt.screenX = sx;
-            lastWorldPrompt.screenY = sy;
-            lastWorldPrompt.label = nearestM.label;
-            lastWorldPrompt.kind = nearestM.kind;
-            lastWorldPrompt.id = nearestM.id;
-            callbacksRef.current.onWorldPromptUpdate({ ...lastWorldPrompt });
+        if (bestIt) {
+          _v4.set(bestIt.x, bestIt.y + 1.8, bestIt.z);
+          _v4.project(camera);
+          const sx = Math.round((_v4.x * 0.5 + 0.5) * cachedViewW);
+          const sy = Math.round((-_v4.y * 0.5 + 0.5) * cachedViewH);
+          const inFront = _v4.z <= 1 && sx > 24 && sx < cachedViewW - 24 && sy > 24 && sy < cachedViewH - 24;
+          const labelTxt = bestIt.labelRu;
+          if (inFront) {
+            const moved =
+              !lastWorldPrompt.visible ||
+              lastWorldPrompt.label !== labelTxt ||
+              Math.abs(sx - lastWorldPrompt.screenX) >= 3 ||
+              Math.abs(sy - lastWorldPrompt.screenY) >= 3;
+            if (moved) {
+              lastWorldPrompt.visible = true;
+              lastWorldPrompt.screenX = sx;
+              lastWorldPrompt.screenY = sy;
+              lastWorldPrompt.label = labelTxt;
+              lastWorldPrompt.kind = undefined;
+              lastWorldPrompt.id = undefined;
+              callbacksRef.current.onWorldPromptUpdate({ ...lastWorldPrompt });
+            }
+          } else if (lastWorldPrompt.visible) {
+            lastWorldPrompt.visible = false;
+            callbacksRef.current.onWorldPromptUpdate(hiddenWorldPrompt);
           }
         } else if (lastWorldPrompt.visible) {
           lastWorldPrompt.visible = false;
           callbacksRef.current.onWorldPromptUpdate(hiddenWorldPrompt);
         }
-      } else if (lastWorldPrompt.visible) {
-        lastWorldPrompt.visible = false;
-        callbacksRef.current.onWorldPromptUpdate(hiddenWorldPrompt);
+      } else {
+        // Also check R01 physical transition signposts first when near them
+        let r01Gate: RegionInteractable | null = null;
+        if (screenState === 'playing') {
+          for (let gi = 0; gi < r01TransitionInteractables.length; gi++) {
+            const g = r01TransitionInteractables[gi];
+            if (Math.hypot(garr.group.position.x - g.x, garr.group.position.z - g.z) <= g.radius) {
+              r01Gate = g;
+              break;
+            }
+          }
+        }
+        if (r01Gate) {
+          _v4.set(r01Gate.x, r01Gate.y + 2.1, r01Gate.z);
+          _v4.project(camera);
+          const sx = Math.round((_v4.x * 0.5 + 0.5) * cachedViewW);
+          const sy = Math.round((-_v4.y * 0.5 + 0.5) * cachedViewH);
+          if (_v4.z <= 1) {
+            lastWorldPrompt.visible = true;
+            lastWorldPrompt.screenX = sx;
+            lastWorldPrompt.screenY = sy;
+            lastWorldPrompt.label = r01Gate.labelRu;
+            lastWorldPrompt.kind = undefined;
+            lastWorldPrompt.id = undefined;
+            callbacksRef.current.onWorldPromptUpdate({ ...lastWorldPrompt });
+          }
+        } else {
+          let nearestM: (typeof markers)[number] | null = null;
+          let nearestDist = 4.0;
+          if (screenState === 'playing' && simState.hintsEnabled) {
+            for (let mi = 0; mi < markers.length; mi++) {
+              const m = markers[mi];
+              if (!m.mesh.visible) continue;
+              const d = garr.group.position.distanceTo(m.mesh.position);
+              if (d < nearestDist) {
+                nearestDist = d;
+                nearestM = m;
+              }
+            }
+          }
+          if (nearestM) {
+            _v4.set(nearestM.mesh.position.x, nearestM.mesh.position.y + 1.45, nearestM.mesh.position.z);
+            _v4.project(camera);
+            const viewW = cachedViewW;
+            const viewH = cachedViewH;
+            const sx = Math.round((_v4.x * 0.5 + 0.5) * viewW);
+            const sy = Math.round((-_v4.y * 0.5 + 0.5) * viewH);
+            const inFront = _v4.z <= 1 && sx > 24 && sx < viewW - 24 && sy > 24 && sy < viewH - 24;
+            if (inFront) {
+              const moved =
+                !lastWorldPrompt.visible ||
+                lastWorldPrompt.kind !== nearestM.kind ||
+                lastWorldPrompt.id !== nearestM.id ||
+                lastWorldPrompt.label !== nearestM.label ||
+                Math.abs(sx - lastWorldPrompt.screenX) >= 3 ||
+                Math.abs(sy - lastWorldPrompt.screenY) >= 3;
+              if (moved) {
+                lastWorldPrompt.visible = true;
+                lastWorldPrompt.screenX = sx;
+                lastWorldPrompt.screenY = sy;
+                lastWorldPrompt.label = nearestM.label;
+                lastWorldPrompt.kind = nearestM.kind;
+                lastWorldPrompt.id = nearestM.id;
+                callbacksRef.current.onWorldPromptUpdate({ ...lastWorldPrompt });
+              }
+            } else if (lastWorldPrompt.visible) {
+              lastWorldPrompt.visible = false;
+              callbacksRef.current.onWorldPromptUpdate(hiddenWorldPrompt);
+            }
+          } else if (lastWorldPrompt.visible) {
+            lastWorldPrompt.visible = false;
+            callbacksRef.current.onWorldPromptUpdate(hiddenWorldPrompt);
+          }
+        }
       }
     }
 
     if (callbacksRef.current.onMinimapUpdate && screenState === 'playing') {
-      const pNorm = normalizeWorldToMinimap(
-        garr.group.position.x,
-        garr.group.position.z,
-        minimapRadius,
-        _minimapScratch
-      );
-      const dayChangedForMap = simState.day !== lastMinimapDay;
-      const movedEnoughForMap =
-        Math.abs(pNorm.nx - lastMinimapNx) >= 0.018 ||
-        Math.abs(pNorm.nz - lastMinimapNz) >= 0.018;
-      if (dayChangedForMap || (movedEnoughForMap && elapsed - lastMinimapEmitTime >= 0.1)) {
-        lastMinimapNx = pNorm.nx;
-        lastMinimapNz = pNorm.nz;
-        lastMinimapDay = simState.day;
-        lastMinimapEmitTime = elapsed;
-        playerMinimapDot.nx = pNorm.nx;
-        playerMinimapDot.nz = pNorm.nz;
-        normalizeWorldToMinimap(mila.group.position.x, mila.group.position.z, minimapRadius, milaMinimapDot);
-        normalizeWorldToMinimap(
-          pukhlya.group.position.x,
-          pukhlya.group.position.z,
+      if (activeStreamedRegion) {
+        if (elapsed - lastRegionMinimapEmit >= 0.14) {
+          lastRegionMinimapEmit = elapsed;
+          activeStreamedRegion.fillMinimapDots(
+            garr.group.position.x,
+            garr.group.position.z,
+            activeWorldState,
+            regionMinimapPool
+          );
+          callbacksRef.current.onMinimapUpdate(regionMinimapPool.slice());
+        }
+      } else {
+        const pNorm = normalizeWorldToMinimap(
+          garr.group.position.x,
+          garr.group.position.z,
           minimapRadius,
-          pukhlyaMinimapDot
+          _minimapScratch
         );
-        // Third House is NEVER placed on the minimap (isThirdHouseOnMinimap() === false)
-        void isThirdHouseOnMinimap();
-        callbacksRef.current.onMinimapUpdate(
-          (simState.day >= 14 ? minimapCellarPool : minimapBasePool).slice()
-        );
+        const dayChangedForMap = simState.day !== lastMinimapDay;
+        const movedEnoughForMap =
+          Math.abs(pNorm.nx - lastMinimapNx) >= 0.018 ||
+          Math.abs(pNorm.nz - lastMinimapNz) >= 0.018;
+        if (dayChangedForMap || (movedEnoughForMap && elapsed - lastMinimapEmitTime >= 0.1)) {
+          lastMinimapNx = pNorm.nx;
+          lastMinimapNz = pNorm.nz;
+          lastMinimapDay = simState.day;
+          lastMinimapEmitTime = elapsed;
+          playerMinimapDot.nx = pNorm.nx;
+          playerMinimapDot.nz = pNorm.nz;
+          normalizeWorldToMinimap(mila.group.position.x, mila.group.position.z, minimapRadius, milaMinimapDot);
+          normalizeWorldToMinimap(
+            pukhlya.group.position.x,
+            pukhlya.group.position.z,
+            minimapRadius,
+            pukhlyaMinimapDot
+          );
+          // Third House is NEVER placed on the minimap (isThirdHouseOnMinimap() === false)
+          void isThirdHouseOnMinimap();
+          callbacksRef.current.onMinimapUpdate(
+            (simState.day >= 14 ? minimapCellarPool : minimapBasePool).slice()
+          );
+        }
       }
     }
 
@@ -6471,6 +6880,7 @@ export function mountSilentFarmScene(
         sim.day === 1 &&
         sim.phase === 'morning' &&
         activeInteriorId === null &&
+        activeStreamedRegion === null &&
         lastArrivalKey !== arrivalKey &&
         (prevDay !== 1 || prevScreen === 'title' || !lastArrivalKey)
       ) {
@@ -6539,8 +6949,8 @@ export function mountSilentFarmScene(
     },
     exitInterior() {
       activeInteriorId = null;
-      outdoorRoot.visible = true;
-      porchLight.visible = porchLight.intensity > 0.001;
+      outdoorRoot.visible = activeStreamedRegion === null;
+      porchLight.visible = activeStreamedRegion === null && porchLight.intensity > 0.001;
       keyLight.castShadow = !isSoftwareGl && (graphicsQuality === 'high' || graphicsQuality === 'ultra');
       highlightedInteriorItemId = null;
       interiorActionKind = 'none';
@@ -6687,11 +7097,33 @@ export function mountSilentFarmScene(
     getStreamingDiagnostics() {
       return worldStreaming.getDiagnostics();
     },
+    transitionThroughGate(transitionId) {
+      return transitionThroughGateInternal(transitionId);
+    },
+    enterRegion(regionId, arrival) {
+      return enterRegionInternal(regionId, arrival);
+    },
+    getPlayerTransform() {
+      return {
+        regionId: activeStreamedRegion?.regionId ?? 'R01_QUIET_MEADOW',
+        x: garr.group.position.x,
+        y: garr.group.position.y,
+        z: garr.group.position.z,
+        yaw: garr.group.rotation.y,
+      };
+    },
     dispose() {
       disposed = true;
       worldStreaming.cancelPendingLoad();
+      if (activeStreamedRegion) {
+        worldStreaming.dispose();
+        activeStreamedRegion = null;
+      }
       if (globalWin.__SILENT_FARM_WORLD__) {
         delete globalWin.__SILENT_FARM_WORLD__;
+      }
+      if (globalWin.__SILENT_FARM_DEBUG__) {
+        delete globalWin.__SILENT_FARM_DEBUG__;
       }
       if (isSoftwareGl) {
         window.clearTimeout(frameId);

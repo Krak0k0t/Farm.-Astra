@@ -960,6 +960,52 @@ export function getDefaultSaveProgress(): SaveProgress {
   };
 }
 
+export const ALL_CHAPTER_IDS: readonly ChapterId[] = [
+  'ch_1',
+  'ch_2',
+  'ch_3',
+  'ch_4',
+  'ch_5',
+  'ch_6',
+  'ch_7',
+  'ch_8',
+];
+
+/**
+ * Unlocks all 8 story chapters and all 4 campaigns cleanly without erasing artifacts,
+ * completed chapters, or discovered endings (invoked via secret 5+ click trigger).
+ */
+export function unlockAllChaptersProgress(prev: SaveProgress): SaveProgress {
+  const unlockedChapters: ChapterId[] = [...ALL_CHAPTER_IDS];
+  const unlockedCampaigns: CampaignMode[] = [
+    'main',
+    'mila_prequel',
+    'lower_apiaries',
+    'winter_frost',
+  ];
+  return {
+    ...prev,
+    unlockedChapters,
+    unlockedCampaigns,
+  };
+}
+
+/**
+ * Counts rapid clicks inside a rolling window; triggers once count reaches `threshold` (default 5).
+ */
+export function createSecretClickTracker(threshold = 5, windowMs = 2600): (nowMs?: number) => boolean {
+  let clicks: number[] = [];
+  return (nowMs = Date.now()) => {
+    clicks = clicks.filter((t) => nowMs - t <= windowMs);
+    clicks.push(nowMs);
+    if (clicks.length >= threshold) {
+      clicks = [];
+      return true;
+    }
+    return false;
+  };
+}
+
 export function loadSaveProgress(storage?: Pick<Storage, 'getItem'>): SaveProgress {
   try {
     const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);

@@ -1265,6 +1265,7 @@ export const PauseModal: React.FC<{
   onOpenSettings: () => void;
   onRestartChapter: () => void;
   onReturnTitle: () => void;
+  onSecretPauseClick?: () => void;
 }> = ({
   strings,
   hintsEnabled,
@@ -1274,6 +1275,7 @@ export const PauseModal: React.FC<{
   onOpenSettings,
   onRestartChapter,
   onReturnTitle,
+  onSecretPauseClick,
 }) => {
   const [confirmChapters, setConfirmChapters] = useState(false);
 
@@ -1315,7 +1317,13 @@ export const PauseModal: React.FC<{
           </>
         ) : (
           <>
-            <h2 className="font-display text-xl text-amber-200 text-center">{strings.pause}</h2>
+            <h2
+              data-testid="secret-pause-unlock"
+              onClick={onSecretPauseClick}
+              className="font-display text-xl text-amber-200 text-center select-none cursor-pointer"
+            >
+              {strings.pause}
+            </h2>
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"

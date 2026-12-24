@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createInitialGlobalWorldState } from '../../world/globalWorldState';
+import { WorldStreamingController } from '../../world/worldStreaming';
+import { createOldVillageRegion, getOldVillageTerrainHeight } from './oldVillageRegion';
+import {
+  createGreatForestRegion,
+  getGreatForestTerrainHeight,
+  getSvetlushkaRiverCenterX,
+} from './greatForestRegion';
+import {
+  ALL_CHAPTER_IDS,
+  createSecretClickTracker,
+  getDefaultSaveProgress,
+  unlockAllChaptersProgress,
+} from '../../game/gameLogic';
+import { buildRegionNpcDialogue } from '../../world/regionDialogues';
+import { clampMinimapLayout } from '../../components/MinimapWidget';
+
+test('R02 Old Village & R03 Great Forest build distinct 3D geometry, stream cleanly R02 <-> R03, preserve snapshots, and dispose GPU resources with zero duplicates', async () => {
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R02_OLD_VILLAGE', createOldVillageRegion);
+  streamer.registerRegionFactory('R03_GREAT_FOREST', createGreatForestRegion);
+
+  let world = createInitialGlobalWorldState();
+  // Verify distinct two-terrace village topography (Belfry hilltop > lower Market Square!)
+  assert.ok(
+    getOldVillageTerrainHeight(-295, -72) > getOldVillageTerrainHeight(-180, 10) + 7.5,
+    'Berezhki Upper Terrace Belfry must rise significantly above Lower Market Square'
+  );
+  // Verify distinct forest ravine & northward slope
+  const riverX = getSvetlushkaRiverCenterX(-215);
+  assert.ok(
+    getGreatForestTerrainHeight(riverX + 20, -215) > getGreatForestTerrainHeight(riverX, -215) + 1.5,
+    'Svetlushka River gorge must carve below its forest banks'
+  );
+
+  // Load R02 Old Village
+  const r2 = await streamer.loadRegion('R02_OLD_VILLAGE', world);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.activeRegionId, 'R02_OLD_VILLAGE');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const villageHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createOldVillageRegion>>;
+  assert.ok(villageHandle.rootGroup.children.length > 15, 'R02 must contain substantial 3D village structures');
+  const villageInteractables = villageHandle.getInteractables(r2.world);
+  assert.ok(villageInteractables.some((i) => i.transitionId === 'tp_village_to_meadow'));
+  assert.ok(villageInteractables.some((i) => i.transitionId === 'tp_village_to_forest'));
+  assert.ok(villageInteractables.some((i) => i.npcId === 'marfa_kovalchuk'));
+  assert.ok(villageInteractables.some((i) => i.collectionId === 'col_1994_letters'));
+
+  // Run several update ticks (verifying NPC schedule animation & zero throw)
+  villageHandle.update(0.05, 1.0, {
+    world: r2.world,
+    playerX: -180,
+    playerZ: 10,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  // Transition R02 -> R03 via canonical gate tp_village_to_forest
+  const r3 = await streamer.transitionThroughGate('tp_village_to_forest', r2.world);
+  assert.equal(r3.ok, true);
+  assert.equal(r3.activeRegionId, 'R03_GREAT_FOREST');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+  assert.ok((r3.disposalStats?.geometriesDisposed ?? 0) > 15, 'R02 geometries must be disposed on unload');
+
+  const forestHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createGreatForestRegion>>;
+  const forestInteractables = forestHandle.getInteractables(r3.world);
+  assert.ok(forestInteractables.some((i) => i.transitionId === 'tp_forest_to_meadow'));
+  assert.ok(forestInteractables.some((i) => i.transitionId === 'tp_forest_to_village'));
+  assert.ok(forestInteractables.some((i) => i.npcId === 'alpha_vixen'));
+  assert.ok(forestInteractables.some((i) => i.collectionId === 'col_aglaya_atlas'));
+
+  // Step forest simulation (NPC schedules + procedural Alpha Vixen fox AI + luminous hollow)
+  forestHandle.update(0.05, 2.0, {
+    world: r3.world,
+    playerX: -115,
+    playerZ: -118,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  // Return R03 -> R02 cleanly with zero duplicate mounts
+  const backR2 = await streamer.transitionThroughGate('tp_forest_to_village', r3.world);
+  assert.equal(backR2.ok, true);
+  assert.equal(backR2.activeRegionId, 'R02_OLD_VILLAGE');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+  assert.ok((backR2.disposalStats?.geometriesDisposed ?? 0) > 15, 'R03 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
+});
+
+test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing artifacts, and minimap clamping keeps widget inside viewport', () => {
+  const track = createSecretClickTracker(5, 2500);
+  assert.equal(track(1000), false);
+  assert.equal(track(1200), false);
+  assert.equal(track(1400), false);
+  assert.equal(track(1600), false);
+  assert.equal(track(1800), true); // 5th rapid click triggers!
+  assert.equal(track(1900), false); // Counter resets cleanly
+
+  // Expired window does not trigger prematurely
+  const trackSlow = createSecretClickTracker(5, 1000);
+  assert.equal(trackSlow(0), false);
+  assert.equal(trackSlow(2000), false);
+  assert.equal(trackSlow(4000), false);
+
+  const prev = { ...getDefaultSaveProgress(), artifacts: ['pink_seedling' as const], bestEnding: 'harvest' as const };
+  const unlocked = unlockAllChaptersProgress(prev);
+  assert.deepEqual(unlocked.unlockedChapters, [...ALL_CHAPTER_IDS]);
+  assert.equal(unlocked.unlockedCampaigns?.length, 4);
+  assert.deepEqual(unlocked.artifacts, ['pink_seedling']);
+  assert.equal(unlocked.bestEnding, 'harvest');
+
+  // Minimap clamping guards resize bounds and keeps widget strictly inside viewport
+  const clamped = clampMinimapLayout({ x: -50, y: 9000, size: 500 }, 1280, 720);
+  assert.equal(clamped.size, 300);
+  assert.equal(clamped.x, 8);
+  assert.ok(clamped.y <= 720 - 300);
+
+  // All 9 regional NPCs generate non-empty canonical RU & EN dialogues with relationship deltas
+  const world = createInitialGlobalWorldState();
+  for (const id of [
+    'marfa_kovalchuk',
+    'ignat_gromov',
+    'vera_sinitsyna',
+    'tihon_beryozov',
+    'zoya_lapina',
+    'efim_voronov',
+    'aglaya_mokhovaya',
+    'fyodor_smolin',
+    'alpha_vixen',
+  ] as const) {
+    const ruDlg = buildRegionNpcDialogue(id, world, true);
+    const enDlg = buildRegionNpcDialogue(id, world, false);
+    assert.ok(ruDlg.lines.length >= 2, `RU dialogue for ${id} must have >=2 lines`);
+    assert.ok(enDlg.lines.length >= 2, `EN dialogue for ${id} must have >=2 lines`);
+    assert.ok((ruDlg.relationshipDelta.trust ?? 0) > 0);
+  }
+});

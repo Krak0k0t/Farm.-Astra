@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Hand, Maximize2, Minimize2, Pause, Settings, Volume2, VolumeX } from 'lucide-react';
+import { Hand, Map as MapIcon, Maximize2, Minimize2, Pause, Settings, Volume2, VolumeX } from 'lucide-react';
+import type { RegionId } from '../world/types';
 import {
   computeDisplayedCozy,
   computeDread,
@@ -42,6 +43,8 @@ interface GameHUDProps {
   inputMode: InputMode;
   worldPrompt: WorldPromptData;
   minimapDots: MinimapDot[];
+  currentRegion: RegionId;
+  onOpenWorldMap: () => void;
   selectedPattern: HudPatternId;
   onSelectPattern: (p: HudPatternId) => void;
   onTriggerPattern: () => void;
@@ -69,6 +72,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   inputMode,
   worldPrompt,
   minimapDots,
+  currentRegion,
+  onOpenWorldMap,
   selectedPattern,
   onSelectPattern,
   onTriggerPattern,
@@ -223,8 +228,25 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           onOpenEvening={onOpenEvening}
         />
 
-        {/* Top-Right: Brass Sound, Settings Gear & Pause Gear */}
+        {/* Top-Right: Brass Map (M), Sound, Settings Gear & Pause Gear */}
         <div className="flex items-center gap-2 pointer-events-auto hud-scalable-tr">
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-world-map-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              audioEngine.playUiClick();
+              onOpenWorldMap();
+            }}
+            className="cozy-brass-btn px-2.5 h-9 rounded-full flex items-center justify-center gap-1 text-xs font-display font-bold"
+            aria-label={ru ? 'Карта Долины (M)' : 'Valley Map (M)'}
+            title={ru ? 'Карта Долины (M)' : 'Valley Map (M)'}
+          >
+            <MapIcon className="w-4 h-4" />
+            <span>M</span>
+          </button>
+
           <button
             type="button"
             tabIndex={-1}
@@ -373,6 +395,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <DesktopControls
             sim={sim}
             strings={strings}
+            ru={ru}
+            currentRegion={currentRegion}
             selectedPattern={selectedPattern}
             minimapDots={minimapDots}
             firstEmptyPlot={firstEmptyPlot}
@@ -382,6 +406,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             onTriggerPattern={onTriggerPattern}
             onAction={onAction}
             onOpenEvening={onOpenEvening}
+            onOpenWorldMap={onOpenWorldMap}
           />
         )}
       </div>

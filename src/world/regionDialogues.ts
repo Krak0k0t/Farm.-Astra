@@ -1,0 +1,301 @@
+import { NPC_REGISTRY } from './npcRegistry';
+import type {
+  GlobalWorldState,
+  NpcId,
+  RelationshipDelta,
+  WorldEventId,
+} from './types';
+
+export interface RegionDialogueResult {
+  speakerName: string;
+  lines: string[];
+  relationshipDelta: RelationshipDelta;
+  unlockEventId?: WorldEventId;
+  unlockSecret?: string;
+  decisionHook?: {
+    decisionId: 'village_belfry_restored' | 'letters_1994_fate' | 'forest_logging_pact';
+    value: string;
+    consequence: 'belfry_rings_at_noon' | 'letters_delivered_to_families' | 'forest_pact_signed';
+  };
+}
+
+/**
+ * Generates canonical, stateful RU/EN dialogue for all 9 R02 Old Village & R03 Great Forest NPCs,
+ * responding dynamically to time of day, weather, season, Root Memory drift, and 5-axis relationships.
+ */
+export function buildRegionNpcDialogue(
+  npcId: NpcId,
+  world: GlobalWorldState,
+  ru: boolean
+): RegionDialogueResult {
+  const def = NPC_REGISTRY[npcId];
+  const rel = world.relationships[npcId];
+  const trust = rel?.trust ?? 25;
+  const isEvening = world.time.minuteOfDay >= 1080 || world.time.minuteOfDay < 360;
+  const isWet = world.weather === 'rain' || world.weather === 'morning_fog';
+  const highDrift = world.rootMemory.driftLevel >= 0.45;
+  const speakerName = ru ? def.identity.shortNameRu : def.identity.nameEn;
+
+  switch (npcId) {
+    case 'marfa_kovalchuk': {
+      if (world.consequences.includes('belfry_rings_at_noon')) {
+        return {
+          speakerName,
+          lines: ru
+            ? [
+                'Слышишь, как звонница в полдень отзывается? В Бережках впервые за тридцать лет тишина перестала давить на плечи.',
+                'Спасибо тебе, племянник Ро. Приходи к горну в любое время — инструмент наточу без платы.',
+              ]
+            : [
+                'Hear the belfry answering at noon? For the first time in thirty years, silence no longer presses down on Berezhki.',
+                'Thank you, Ro’s nephew. Bring your tools to my forge anytime—no charge.',
+              ],
+          relationshipDelta: { trust: 5, warmth: 6 },
+        };
+      }
+      if (trust >= 50) {
+        return {
+          speakerName,
+          lines: ru
+            ? [
+                'Раз уж ты нашёл мою старую форму у кузницы — скажу начистоту. Тридцать три больших гвоздя в сарае Ро я ковала сама, по одному на каждый год с девяносто четвёртого.',
+                'Мой брат уехал тем автобусом на 17:00. Помоги поднять новый бронзовый колокол на звонницу — пусть Долина снова держит живой счёт времени.',
+              ]
+            : [
+                'Since you found my old casting pit—I’ll speak plain. I forged those thirty-three iron nails in Ro’s barn myself, one for each year since ’94.',
+                'My brother took that 17:00 bus. Help me raise a new bronze bell onto the belfry so the Valley keeps honest time again.',
+              ],
+          relationshipDelta: { trust: 14, warmth: 10, secret: 18 },
+          unlockEventId: 'evt_village_belfry_casting',
+          unlockSecret: 'marfa_33_nails_origin',
+          decisionHook: {
+            decisionId: 'village_belfry_restored',
+            value: 'recast_bronze',
+            consequence: 'belfry_rings_at_noon',
+          },
+        };
+      }
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              isEvening
+                ? 'Горн притушен на ночь, но железо ещё тёплое. Ты, значит, тот самый Гарр с Тихой Поляны?'
+                : 'Заходи, не мнись у порога! Я Марфа Ковальчук. Звон молота — единственное, что в Бережках не сбивается со счёта.',
+              highDrift
+                ? 'Земля у вас на Поляне нынче слишком тихая. Когда под ногами так мягко, лучше чаще бить по наковальне.'
+                : 'Если заглянешь за кузницу, увидишь старую колокольную яму. А на холме над деревней — нашу замолчавшую звонницу.',
+            ]
+          : [
+              isEvening
+                ? 'The hearth is banked for the night, though the iron holds heat. You must be Garr from Quiet Meadow?'
+                : 'Step in, don’t linger at the gate! I’m Marfa Kovalchuk. My hammer is the one clock in Berezhki that never drifts.',
+              highDrift
+                ? 'Your meadow feels too hushed lately. Whenever the ground turns soft like that, strike iron louder.'
+                : 'Look behind the forge and you’ll see the old bell-casting pit—and up on the ridge, our silent belfry.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 8, secret: 6 },
+      };
+    }
+
+    case 'ignat_gromov': {
+      const lettersFound = world.regions.R02_OLD_VILLAGE.discoveredCollections.col_1994_letters?.length ?? 0;
+      if (lettersFound >= 2 || trust >= 50) {
+        return {
+          speakerName,
+          lines: ru
+            ? [
+                'Ты собрал следы 1994 года аккуратнее иных ревизоров... Хорошо. Я открою тебе сундук «До востребования».',
+                '17 октября я сам выдал одиннадцать билетов в один конец — а весной девяносто пятого Ро принесла переписанное расписание, чтобы больше никто не терялся в тумане.',
+                'Пора вернуть эти письма семьям Бережков. Прошлое должно лежать на столе, а не под полом.',
+              ]
+            : [
+                'You gathered the 1994 traces more carefully than any inspector… Very well. I will unseal the General Delivery chest.',
+                'On October 17 I issued eleven one-way tickets myself—and next spring Aunt Ro rewrote the timetable so no traveler would vanish cold again.',
+                'It is time to return those letters to Berezhki’s families. The past belongs in daylight, not beneath the floorboards.',
+              ],
+          relationshipDelta: { trust: 16, secret: 22, caution: -15 },
+          unlockEventId: 'evt_village_1994_letters',
+          unlockSecret: 'ignat_1994_chest_opened',
+          decisionHook: {
+            decisionId: 'letters_1994_fate',
+            value: 'delivered',
+            consequence: 'letters_delivered_to_families',
+          },
+        };
+      }
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'По описи, молодой человек, строго по описи! Игнат Петрович Громов, бывший почтмейстер.',
+              isWet
+                ? 'В такую сырость бумага 1994 года ведёт себя беспокойно — чернила будто проступают заново.'
+                : 'Почты официальной давно нет, но я каждый день проверяю ящики. Осмотри мой сортировочный ящик снаружи, если ищешь следы Одиннадцати.',
+            ]
+          : [
+              'By ledger and receipt, young man! Ignat Petrovich Gromov, retired postmaster.',
+              isWet
+                ? 'In damp weather like this, 1994 paper grows restless—as if the ink rises back through the fibers.'
+                : 'Official mail stopped decades ago, yet I still check the boxes daily. Inspect the sorting crate outside if you seek the Eleven.',
+            ],
+        relationshipDelta: { trust: 16, secret: 10, caution: -6 },
+      };
+    }
+
+    case 'vera_sinitsyna':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              isEvening
+                ? 'Караваи уже остыли, но яблочный пирог с мятой ещё тёплый! Присаживайся, Гарр, лицо у тебя с дороги усталое.'
+                : 'Добро пожаловать в «Тёплый каравай»! В Бережках все уже знают, что племянник Ро приехал оживить усадьбу.',
+              trust >= 45
+                ? 'Признаюсь по секрету: каждую осень я ношу лишний каравай наверх, к одиннадцати камням. Там пропал отец моей подруги — землемер Семён Крайний. Говорят, его силуэт всё ещё ходит по Дозорному гребню...'
+                : 'Загляни на доску объявлений у колодца, а если соберёшь мёд у Пухли или лесные ягоды у Бора — приноси, испечём лучший пирог в Долине!',
+            ]
+          : [
+              isEvening
+                ? 'The loaves have cooled, yet my apple-mint pie is still warm! Sit down, Garr—you look road-weary.'
+                : 'Welcome to the Warm Loaf Bakery! Everyone in Berezhki heard Ro’s nephew came to bring the homestead back to life.',
+              trust >= 45
+                ? 'A quiet confession: each October I carry an extra loaf up to the eleven stones. My friend’s father—surveyor Semyon Krainy—vanished on that bus. People say his silhouette still walks Watch Ridge…'
+                : 'Check the Market Square board by the well, and if you bring honey from Pukhlya or forest berries, I’ll bake the finest pie in the Valley!',
+            ],
+        relationshipDelta: { trust: 12, warmth: 16, secret: 8 },
+        unlockEventId: 'evt_village_sunday_market',
+      };
+
+    case 'tihon_beryozov':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Тихон Берёзов, плотник. Дерево не врёт: как срубил, так и стоит.',
+              trust >= 40 || world.discoveredSecrets.includes('village_morozov_1989_sketches')
+                ? 'Видел заброшенный дом № 3 наверху? В восемьдесят девятом я ставил такой же сруб Морозовым у вашей Поляны — они уехали за одну ночь, оставив две тёплые чашки. Если на Поляне снова вырос дом из ниоткуда — это земля повторяет мои старые зарубки.'
+                : 'Пройдёшь на север мимо лесовозной дороги — попадёшь прямо в Большой лес к Фёдору и Ефиму. Там лучший сухой кедр для ремонта усадьбы.',
+            ]
+          : [
+              'Tikhon Beryozov, carpenter. Timber never lies: how you notch it is how it stands.',
+              trust >= 40 || world.discoveredSecrets.includes('village_morozov_1989_sketches')
+                ? 'Seen Abandoned House #3 up the slope? In ’89 I framed an identical cabin for the Morozovs beside Quiet Meadow—they fled overnight leaving two warm teacups. If a house grew back from nothing, the earth is repeating my old axe marks.'
+                : 'Follow the northern timber road past my yard and you’ll step straight into Great Forest toward Fyodor and Efim—best seasoned cedar in the Valley.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 8, secret: 12 },
+        unlockSecret: trust >= 40 ? 'tihon_1989_third_house_link' : undefined,
+      };
+
+    case 'zoya_lapina':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Привет! Я Зоя. Не пугайся синих рук — сегодня красила лён лесной вайдой.',
+              highDrift || trust >= 45
+                ? 'Знаешь, что странно? На старом станке моей бабушки по ночам сама довязывается кромка — ровно в двадцать один стежок, как твой свитер. Я её распускаю каждое утро: ткань должна рождаться руками живого человека, а не эхом.'
+                : 'Если пойдёшь на север к обсерватории в холода, приходи — сошью тебе тёплую куртку из долинской шерсти!',
+            ]
+          : [
+              'Hi! I’m Zoya. Don’t mind the blue hands—been dyeing linen with forest woad all morning.',
+              highDrift || trust >= 45
+                ? 'Want to hear something uncanny? Overnight my grandmother’s loom weaves extra selvage by itself—twenty-one stitches wide, just like your sweater. I unravel it every dawn: cloth belongs to living hands, not echoes.'
+                : 'Before you ever climb north to the Observatory in cold weather, visit me—I’ll tailor a proper warm valley coat!',
+            ],
+        relationshipDelta: { trust: 12, warmth: 14, secret: 10 },
+      };
+
+    case 'efim_voronov':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Тише ступай — у Светлушки нынче лисица с выводком. Лесник Ефим Воронов.',
+              trust >= 38
+                ? 'Оставляю на пне у Дозорного гребня старый компас для того высокого силуэта... Семёна Крайнего. Стрелка в Кольце обратных берёз всегда показывает прямо на погреб Ро — так лес напоминает, где центр котловины.'
+                : 'Перейдёшь мост через Светлушку — выйдешь к хижине Аглаи и светящейся лощине. Только не беги напролом: в Бору спешка сбивает тропу.',
+            ]
+          : [
+              'Tread softly—there’s a vixen near the Svetlushka bank. Forester Efim Voronov.',
+              trust >= 38
+                ? 'I leave an old brass compass on a stump at Watch Ridge for that tall silhouette—Semyon Krainy. Inside the Ring of Reverse Birches every needle points straight to Ro’s cellar, marking the basin’s heart.'
+                : 'Cross the timber bridge over the Svetlushka to reach Aglaya’s cabin and the luminous hollow. Never rush through Pinewood; haste bends the trails.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 8, secret: 14, caution: -8 },
+        decisionHook: trust >= 38 ? { decisionId: 'forest_logging_pact', value: 'protected_grove', consequence: 'forest_pact_signed' } : undefined,
+      };
+
+    case 'aglaya_mokhovaya': {
+      const specimens = world.regions.R03_GREAT_FOREST.discoveredCollections.col_aglaya_atlas?.length ?? 0;
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              specimens > 0
+                ? `О, бесценные образцы! У тебя уже ${specimens} из находок для моего «Атласа живых корней»!`
+                : 'Осторожнее под ногами — там редкий жёлтый мох! Аглая Моховая, миколог. Мы с дедом Пухлей ещё в «Горизонте-4» изучали здешнюю грибницу.',
+              isWet || isEvening
+                ? 'Посмотри на восток, в лощину! В сырость и сумерки биолюминесцентные споры горят ярче фонарей — Корневая память не чудовище, Гарр, а древний симбиоз, которому нужна живая забота.'
+                : 'Загляни в Светящуюся лощину за моей хижиной, к Кольцу обратных берёз и на руины Верхних Ключей — там корни выходят ближе всего к солнцу.',
+            ]
+          : [
+              specimens > 0
+                ? `Oh, priceless specimens! You’ve already gathered ${specimens} entries for my Atlas of Living Roots!`
+                : 'Watch your step—rare golden moss right there! Aglaya Mokhovaya, mycologist. Elder Pukhlya and I studied this mycelium back during Horizon-4.',
+              isWet || isEvening
+                ? 'Look east into the hollow! In dusk and dampness the bioluminescent spores glow brighter than lanterns—Root Memory is no monster, Garr, only an ancient symbiosis waiting to be healed.'
+                : 'Explore the Luminous Hollow past my cabin, the Reverse Birches, and Upper Springs Ruins—that’s where the roots surface closest to daylight.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 14, secret: 16 },
+        unlockEventId: 'evt_forest_glowing_spores',
+      };
+    }
+
+    case 'fyodor_smolin':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Эй, береги сапоги — угольные кучи жаркие! Фёдор Смолин. Весь уголь для кузницы Марфы и пекарни Веры отсюда идёт.',
+              trust >= 40
+                ? 'В прошлом году нашёл у руин Верхних Ключей медную шкатулку 1848 года — там про «Долгую землю» написано. Отдам живых углей для зимнего фонаря, когда мороз сожмёт пруд!'
+                : 'На юго-запад отсюда прямая лесовозная дорога в Старую деревню, а на юг за Лисьей гривой выйдешь к мельнице на Тихой Поляне.',
+            ]
+          : [
+              'Watch your boots—the charcoal kilns run hot! Fyodor Smolin. Every sack of coal for Marfa’s forge and Vera’s ovens comes from right here.',
+              trust >= 40
+                ? 'Last autumn I found an 1848 copper box near Upper Springs Ruins speaking of the "Long Earth." Come winter, I’ll supply live hearth embers whenever frost seals your pond!'
+                : 'Southwest leads straight down the logging road into Old Village, while south past Fox Ridge returns to Quiet Meadow’s windmill.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 10 },
+      };
+
+    case 'alpha_vixen':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Лиска с белым кончиком правого уха замирает на мшистом камне, настороженно шевелит ушами и тихо наклоняет голову, глядя прямо на тебя.',
+              trust >= 35
+                ? 'Не спеша она отходит на два шага к гранитному козырьку, открывая блестящий тайник с пуговицей кондуктора и старой биркой «17:00».'
+                : 'Если не бежать и не делать резких движений, лесная стая перестаёт бояться и выводит к скрытым тропам.',
+            ]
+          : [
+              'The red vixen with the white-tipped right ear pauses on a mossy boulder, swivels her ears, and tilts her head calmly toward you.',
+              trust >= 35
+                ? 'Unhurried, she steps aside from the granite overhang, revealing a glinting stash containing a conductor’s brass button and an old tag stamped "17:00."'
+                : 'Walk calmly without sprinting and the forest pack learns to trust you, guiding you toward hidden trails.',
+            ],
+        relationshipDelta: { trust: 16, warmth: 14, caution: -14, secret: 10 },
+        unlockEventId: 'evt_forest_fox_trail',
+      };
+
+    default:
+      return {
+        speakerName,
+        lines: ru ? [def.identity.roleRu] : [def.identity.nameEn],
+        relationshipDelta: { trust: 4, warmth: 4 },
+      };
+  }
+}

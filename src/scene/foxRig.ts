@@ -105,6 +105,10 @@ function seededRand(seed: number): number {
  * Generates high-detail directional brushed fur albedo + normal maps for Vulpes vulpes.
  */
 function createFoxFurTextures(): { furMap: T.CanvasTexture; furNormal: T.CanvasTexture; eyeMap: T.CanvasTexture } {
+  if (typeof OffscreenCanvas !== 'function' && typeof document === 'undefined') {
+    const stub = () => new T.DataTexture(new Uint8Array([212, 203, 192, 255]), 1, 1) as unknown as T.CanvasTexture;
+    return { furMap: stub(), furNormal: stub(), eyeMap: stub() };
+  }
   const makeCanvas = (size: number) => {
     const c =
       typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(size, size) : document.createElement('canvas');

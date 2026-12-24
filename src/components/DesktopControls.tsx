@@ -12,10 +12,14 @@ import {
 import { UIStrings } from '../game/localization';
 import { useAutoHide } from '../hooks/useAutoHide';
 import { RadialMenu } from './RadialMenu';
+import { MinimapWidget } from './MinimapWidget';
+import type { RegionId } from '../world/types';
 
 interface DesktopControlsProps {
   sim: GameSimulationState;
   strings: UIStrings;
+  ru: boolean;
+  currentRegion: RegionId;
   selectedPattern: HudPatternId;
   minimapDots: MinimapDot[];
   firstEmptyPlot?: FarmPlot;
@@ -25,24 +29,15 @@ interface DesktopControlsProps {
   onTriggerPattern: () => void;
   onAction: (kind: InteractionTargetKind, id?: number) => void;
   onOpenEvening: () => void;
+  onOpenWorldMap: () => void;
 }
 
 const SECTOR_TO_PATTERN: HudPatternId[] = ['circle', 'star', 'decoy', 'triangle'];
 
-const DOT_COLORS: Record<MinimapDot['kind'], string> = {
-  player: 'bg-[#3d2b1f] w-2.5 h-2.5 ring-2 ring-[#f4d28b] z-10',
-  plot: 'bg-[#9e475d] w-2 h-2',
-  pond: 'bg-[#3f8296] w-2.5 h-2.5',
-  coop: 'bg-[#b88635] w-2 h-2',
-  mila: 'bg-[#c96f8b] w-2 h-2',
-  pukhlya: 'bg-[#d49a35] w-2 h-2',
-  mailbox: 'bg-[#8c6239] w-1.5 h-1.5',
-  cellar: 'bg-[#5c3d2e] w-2 h-2',
-  landmark: 'bg-[#738a5a] w-1.5 h-1.5',
-};
-
 export const DesktopControls: React.FC<DesktopControlsProps> = React.memo(({
   strings,
+  ru,
+  currentRegion,
   selectedPattern,
   minimapDots,
   firstEmptyPlot,
@@ -52,6 +47,7 @@ export const DesktopControls: React.FC<DesktopControlsProps> = React.memo(({
   onTriggerPattern,
   onAction,
   onOpenEvening,
+  onOpenWorldMap,
 }) => {
   const { isVisible, triggerVisible } = useAutoHide(1500);
   const [radialOpen, setRadialOpen] = useState(false);
@@ -262,27 +258,13 @@ export const DesktopControls: React.FC<DesktopControlsProps> = React.memo(({
 
   return (
     <div data-testid="desktop-controls" className="w-full relative pointer-events-none">
-      {/* Bottom-Left: Circular Hand-Drawn Linen Minimap */}
-      <div
-        data-testid="desktop-minimap"
-        className="fixed bottom-4 left-4 w-20 h-20 rounded-full cozy-parchment overflow-hidden pointer-events-auto hud-scalable-bl"
-        aria-label="Farm Map"
-      >
-        <div className="absolute inset-1.5 rounded-full border border-[#8c6239]/25 pointer-events-none" />
-        <div className="absolute inset-x-0 top-1/2 h-px bg-[#8c6239]/15 pointer-events-none" />
-        <div className="absolute inset-y-0 left-1/2 w-px bg-[#8c6239]/15 pointer-events-none" />
-        {minimapDots.map((d) => (
-          <span
-            key={d.id}
-            style={{
-              left: `${(d.nx * 0.44 + 0.5) * 100}%`,
-              top: `${(d.nz * 0.44 + 0.5) * 100}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-            className={`absolute rounded-full transition-all duration-150 ${DOT_COLORS[d.kind]}`}
-          />
-        ))}
-      </div>
+      {/* Draggable & Resizable Region-Aware Minimap */}
+      <MinimapWidget
+        minimapDots={minimapDots}
+        currentRegion={currentRegion}
+        ru={ru}
+        onOpenWorldMap={onOpenWorldMap}
+      />
 
       {/* Auto-Hiding Quick Chore Strip (wakes for 1.5s on keys 1-4, zero static clutter!) */}
       <div

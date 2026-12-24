@@ -198,7 +198,9 @@ export function syncWorldStateFromLegacySim(
   const minuteOfDay =
     sim.day === 12 && Number.isFinite(sim.day12ClockMinutes)
       ? Math.max(0, Math.min(1439, sim.day12ClockMinutes))
-      : dayPhaseToDefaultMinute(sim.phase);
+      : sim.day === world.time.day && sim.phase === world.time.phase
+        ? world.time.minuteOfDay
+        : dayPhaseToDefaultMinute(sim.phase);
 
   const consequences = [...world.consequences];
   if (sim.ending === 'solstice' && !consequences.includes('root_memory_healed')) {
