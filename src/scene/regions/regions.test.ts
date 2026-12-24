@@ -15,6 +15,10 @@ import {
   isPointInMirrorLake,
 } from './lakeCountryRegion';
 import {
+  createOldHighwayRegion,
+  getOldHighwayTerrainHeight,
+} from './oldHighwayRegion';
+import {
   ALL_CHAPTER_IDS,
   createSecretClickTracker,
   getDefaultSaveProgress,
@@ -143,6 +147,9 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     'polina_zhemchugova',
     'danila_shchukin',
     'oksana_beregovaya',
+    'klavdia_streltsova',
+    'stepan_kolyosny',
+    'nikolay_conductor',
   ] as const) {
     const ruDlg = buildRegionNpcDialogue(id, world, true);
     const enDlg = buildRegionNpcDialogue(id, world, false);
@@ -209,6 +216,57 @@ test('R04 Lake Country builds Mirror Lake bathymetry, islands, cliff meteo stati
   const r2 = await streamer.loadRegion('R02_OLD_VILLAGE', r4.world);
   assert.equal(r2.ok, true);
   assert.ok((r2.disposalStats?.geometriesDisposed ?? 0) > 15, 'R04 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
+});
+
+test('R05 Old Highway builds Southern Pass elevation, Lower Apiaries stop, 3 canonical NPCs, R01/R02/R04 transitions, and disposes cleanly', async () => {
+  assert.ok(
+    getOldHighwayTerrainHeight(4, 405) > getOldHighwayTerrainHeight(0, 195) + 14.0,
+    'Southern Pass Milepost 0 must climb steeply above Lower Apiaries basin'
+  );
+  assert.ok(
+    getOldHighwayTerrainHeight(82, 185) > getOldHighwayTerrainHeight(0, 195) + 3.0,
+    'Overgrown Lower Hives must sit on a sunny eastern rise'
+  );
+
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R05_OLD_HIGHWAY', createOldHighwayRegion);
+  streamer.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
+
+  const world1700 = {
+    ...createInitialGlobalWorldState(),
+    time: { ...createInitialGlobalWorldState().time, minuteOfDay: 1020, phase: 'event' as const },
+  };
+  const r5 = await streamer.loadRegion('R05_OLD_HIGHWAY', world1700);
+  assert.equal(r5.ok, true);
+  assert.equal(r5.activeRegionId, 'R05_OLD_HIGHWAY');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const hwyHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createOldHighwayRegion>>;
+  hwyHandle.update(0.05, 1.5, {
+    world: r5.world,
+    playerX: 0,
+    playerZ: 200,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  const interactables = hwyHandle.getInteractables(r5.world);
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_highway_to_meadow'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_highway_to_village'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_highway_to_lake'));
+  assert.ok(interactables.some((i) => i.npcId === 'klavdia_streltsova'));
+  assert.ok(interactables.some((i) => i.npcId === 'nikolay_conductor'));
+  assert.ok(interactables.some((i) => i.collectionId === 'col_highway_stamps'));
+
+  // Transition R05 -> R04 via Lake Portage
+  const r4 = await streamer.transitionThroughGate('tp_highway_to_lake', r5.world);
+  assert.equal(r4.ok, true);
+  assert.equal(r4.activeRegionId, 'R04_LAKE_COUNTRY');
+  assert.ok((r4.disposalStats?.geometriesDisposed ?? 0) > 10, 'R05 geometries must be disposed on unload');
 
   streamer.dispose();
   assert.equal(streamer.getDiagnostics().mountedRootCount, 0);

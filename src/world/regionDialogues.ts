@@ -14,9 +14,21 @@ export interface RegionDialogueResult {
   unlockSecret?: string;
   grantBoat?: boolean;
   decisionHook?: {
-    decisionId: 'village_belfry_restored' | 'letters_1994_fate' | 'forest_logging_pact' | 'mila_mask_fate';
+    decisionId:
+      | 'village_belfry_restored'
+      | 'letters_1994_fate'
+      | 'forest_logging_pact'
+      | 'mila_mask_fate'
+      | 'southern_pass_fate'
+      | 'act2_bus_choice';
     value: string;
-    consequence: 'belfry_rings_at_noon' | 'letters_delivered_to_families' | 'forest_pact_signed' | 'mila_unmasked';
+    consequence:
+      | 'belfry_rings_at_noon'
+      | 'letters_delivered_to_families'
+      | 'forest_pact_signed'
+      | 'mila_unmasked'
+      | 'pass_cleared'
+      | 'eleven_released';
   };
 }
 
@@ -425,6 +437,88 @@ export function buildRegionNpcDialogue(
         relationshipDelta: { trust: 14, warmth: 12, secret: 14 },
         unlockEventId: 'evt_lake_karst_low_water',
         unlockSecret: trust >= 44 ? 'oksana_midnight_hydrophone' : undefined,
+      };
+
+    case 'klavdia_streltsova':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Проходи к самовару, путничек! Я Клавдия Стрельцова, бывший диспетчер Нижних Пасек. Закусочная «У Перевала» не закрывалась ни на один день с девяносто четвёртого.',
+              trust >= 46
+                ? 'В кассе у меня до сих пор лежит надорванный обратный билет — Николай сунул мне его 17 октября со словами «передай, если дорога закроется». Покажи его на платформе в пять часов.'
+                : isEvening
+                  ? 'Без десяти пять я всегда выхожу на платформу и завожу настенные часы. Иногда кажется, что за оползнем ещё гудит дизель старого «ПАЗа».'
+                  : 'Отсюда на север — твоя Тихая Поляна, на запад по Мельничному — Бережки, а на восток по Озёрному волоку — Зеркальное озеро.',
+            ]
+          : [
+              'Step up to the samovar, traveler! I’m Klavdia Streltsova, former dispatcher of Lower Apiaries. The diner hasn’t closed a single day since ’94.',
+              trust >= 46
+                ? 'Inside my register still sits the torn return ticket Conductor Nikolay pressed into my hand on October 17—"Pass this on if the road closes." Show it on the platform at 17:00.'
+                : isEvening
+                  ? 'At ten to five I always step onto the platform and wind the wall clock. Sometimes I swear I hear that old PAZ diesel behind the landslide.'
+                  : 'North leads to your Quiet Meadow, west along Mill Road to Berezhki, and east over Lake Portage to Mirror Lake.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 14, secret: 10 },
+        unlockEventId: 'evt_highway_1700_bus_echo',
+        unlockSecret: trust >= 46 ? 'klavdia_torn_return_ticket' : undefined,
+      };
+
+    case 'stepan_kolyosny':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'О, сосед с Поляны! Степан Колёсный, главный по гайкам, резине и единственному грузовику в Долине.',
+              trust >= 46
+                ? 'Скажу по секрету: дважды в густой туман на Южном перевале я подвозил молчаливого попутчика в кондукторской фуражке. Поможешь расчистить столб «0» — вернём Долине живую дорогу!'
+                : 'Без моего бортового сюда ни соли, ни батареек не довезёшь. По вторникам и субботам пробиваюсь объездом за перевал — а по воскресеньям торгую на рынке в Бережках.',
+            ]
+          : [
+              'Hey there, Meadow neighbor! Stepan Kolyosny—mechanic, trader, and driver of the Valley’s only truck.',
+              trust >= 46
+                ? 'Between us: twice in thick fog on Southern Pass I gave a lift to a silent passenger in a conductor’s cap. Help me clear Milepost "0" and we’ll reopen the road!'
+                : 'Without my flatbed, nobody gets salt or batteries in here. Tuesdays and Saturdays I squeeze past the landslide—Sundays I trade on Berezhki square.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 8 },
+        unlockSecret: trust >= 46 ? 'stepan_phantom_passenger' : undefined,
+        decisionHook:
+          trust >= 46
+            ? {
+                decisionId: 'southern_pass_fate',
+                value: 'cleared',
+                consequence: 'pass_cleared',
+              }
+            : undefined,
+      };
+
+    case 'nikolay_conductor':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Добрый вечер, пассажир. Билеты по описи 17:00 проверяет Николай Почтарь — рейс ещё не закрыт.',
+              trust >= 32
+                ? 'Одиннадцать фамилий в ведомости, одиннадцать писем до востребования. Если ты передашь весточку родным и закроешь путевой лист — Одиннадцать смогут наконец сойти с рейса.'
+                : 'Не пугайся тумана на платформе. Мы просто ждём, пока кто-то живой честно поставит последний штемпель.',
+            ]
+          : [
+              'Good evening, passenger. Conductor Nikolay checking the 17:00 manifest—the route is not yet closed.',
+              trust >= 32
+                ? 'Eleven names on the waybill, eleven letters held in trust. Deliver their farewells and close the ledger, and the Eleven may finally step off the bus.'
+                : 'Do not fear the platform mist. We are only waiting for someone living to stamp the final waybill.',
+            ],
+        relationshipDelta: { trust: 16, warmth: 10, secret: 18 },
+        unlockEventId: 'evt_highway_conductor_11',
+        unlockSecret: 'conductor_11_manifest_truth',
+        decisionHook:
+          trust >= 32
+            ? {
+                decisionId: 'act2_bus_choice',
+                value: 'release_eleven',
+                consequence: 'eleven_released',
+              }
+            : undefined,
       };
 
     default:

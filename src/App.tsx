@@ -1732,7 +1732,8 @@ export default function App() {
       (restoredWorld.currentRegion === 'R01_QUIET_MEADOW' ||
         restoredWorld.currentRegion === 'R02_OLD_VILLAGE' ||
         restoredWorld.currentRegion === 'R03_GREAT_FOREST' ||
-        restoredWorld.currentRegion === 'R04_LAKE_COUNTRY')
+        restoredWorld.currentRegion === 'R04_LAKE_COUNTRY' ||
+        restoredWorld.currentRegion === 'R05_OLD_HIGHWAY')
     ) {
       const pos = restoredWorld.playerPosition;
       bridge.setWorldState(restoredWorld);

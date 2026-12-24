@@ -773,6 +773,17 @@ export async function createLakeCountryRegion(
           radius: 4.5,
         },
         {
+          id: 'tp_lake_to_highway',
+          kind: 'transition',
+          transitionId: 'tp_lake_to_highway',
+          labelRu: 'Озёрный волок → Старый тракт (R05)',
+          labelEn: 'Lake Portage → Old Highway (R05)',
+          x: 145,
+          y: getLakeCountryTerrainHeight(145, 252),
+          z: 252,
+          radius: 4.5,
+        },
+        {
           id: 'obj_vodov_yard',
           kind: 'poi',
           labelRu: 'Лодочная верфь и маячный столб Водова',

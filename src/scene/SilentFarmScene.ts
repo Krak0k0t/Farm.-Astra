@@ -30,6 +30,7 @@ import {
 import { createOldVillageRegion } from './regions/oldVillageRegion';
 import { createGreatForestRegion } from './regions/greatForestRegion';
 import { createLakeCountryRegion } from './regions/lakeCountryRegion';
+import { createOldHighwayRegion } from './regions/oldHighwayRegion';
 import {
   buildTransitionSignpost,
   type PlayableRegionHandle,
@@ -623,6 +624,9 @@ export function mountSilentFarmScene(
   outdoorRoot.add(
     buildTransitionSignpost(58, getMeadowTerrainHeight(58, 12), 12, Math.PI / 2, 0x8cd4f5)
   );
+  outdoorRoot.add(
+    buildTransitionSignpost(0, getMeadowTerrainHeight(0, 56), 56, Math.PI, 0xf2c98a)
+  );
 
   let activeWorldState: GlobalWorldState = createInitialGlobalWorldState();
   const worldStreaming = new WorldStreamingController(scene);
@@ -635,6 +639,7 @@ export function mountSilentFarmScene(
   worldStreaming.registerRegionFactory('R02_OLD_VILLAGE', createOldVillageRegion);
   worldStreaming.registerRegionFactory('R03_GREAT_FOREST', createGreatForestRegion);
   worldStreaming.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
+  worldStreaming.registerRegionFactory('R05_OLD_HIGHWAY', createOldHighwayRegion);
   worldStreaming.adoptMountedRegion(r01AdoptedInstance);
 
   const r01TransitionInteractables: readonly RegionInteractable[] = [
@@ -669,6 +674,17 @@ export function mountSilentFarmScene(
       x: 58,
       y: getMeadowTerrainHeight(58, 12),
       z: 12,
+      radius: 4.5,
+    },
+    {
+      id: 'tp_meadow_to_highway',
+      kind: 'transition',
+      transitionId: 'tp_meadow_to_highway',
+      labelRu: 'Старый тракт и Нижние Пасеки (R05)',
+      labelEn: 'Old Highway & Lower Apiaries (R05)',
+      x: 0,
+      y: getMeadowTerrainHeight(0, 56),
+      z: 56,
       radius: 4.5,
     },
   ];
@@ -779,13 +795,17 @@ export function mountSilentFarmScene(
           ? -68
           : targetRegionId === 'R04_LAKE_COUNTRY'
             ? 69
-            : -28;
+            : targetRegionId === 'R05_OLD_HIGHWAY'
+              ? 0
+              : -28;
       const defZ =
         targetRegionId === 'R02_OLD_VILLAGE'
           ? 8
           : targetRegionId === 'R04_LAKE_COUNTRY'
             ? 12
-            : -68;
+            : targetRegionId === 'R05_OLD_HIGHWAY'
+              ? 70
+              : -68;
       const ax = arrival?.x ?? defX;
       const az = arrival?.z ?? defZ;
       const gy = applyRegionEntryTransform(ax, az, targetYaw);

@@ -29,7 +29,7 @@ const REGION_MAP_COORDS: Record<RegionId, MapNodeCoord> = {
   R02_OLD_VILLAGE: { x: 96, y: 248, playable: true },
   R01_QUIET_MEADOW: { x: 235, y: 248, playable: true },
   R04_LAKE_COUNTRY: { x: 388, y: 256, playable: true },
-  R05_OLD_HIGHWAY: { x: 235, y: 358, playable: false },
+  R05_OLD_HIGHWAY: { x: 235, y: 358, playable: true },
   R08_ROOT_GALLERY: { x: 358, y: 358, playable: false },
 };
 
@@ -272,11 +272,11 @@ export const WorldMapModal: React.FC<{
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 border border-amber-400 inline-block" />
-                {ru ? 'Доступные 3D-регионы (R01–R04)' : 'Playable 3D Regions (R01–R04)'}
+                {ru ? 'Доступные 3D-регионы (R01–R05)' : 'Playable 3D Regions (R01–R05)'}
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-800 border border-slate-500 inline-block" />
-                {ru ? 'Будущие регионы Долины (R05–R08)' : 'Upcoming Valley Regions (R05–R08)'}
+                {ru ? 'Будущие регионы Долины (R06–R08)' : 'Upcoming Valley Regions (R06–R08)'}
               </span>
             </div>
           </div>
