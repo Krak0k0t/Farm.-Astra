@@ -37,15 +37,27 @@ export class WorldRuntimeSession {
   private readonly saveManager: SaveManager;
   private activeSlotId: SaveSlotId;
   private world: GlobalWorldState;
+  private loadedFromSlot: boolean;
 
   constructor(storage?: StorageLike, initialSlotId: SaveSlotId = 'slot_1') {
     this.saveManager = new SaveManager(storage);
     const meta = this.saveManager.loadMeta();
     this.activeSlotId = meta.data.activeSlotId ?? initialSlotId;
     const loadedSlot = this.saveManager.loadSlot(this.activeSlotId);
+    this.loadedFromSlot = Boolean(loadedSlot.data);
     this.world = loadedSlot.data
       ? syncAllNpcSchedules(loadedSlot.data.world)
       : syncAllNpcSchedules(createInitialGlobalWorldState());
+  }
+
+  hasLoadedSlot(): boolean {
+    return this.loadedFromSlot;
+  }
+
+  resetForNewRun(): GlobalWorldState {
+    this.loadedFromSlot = false;
+    this.world = syncAllNpcSchedules(createInitialGlobalWorldState());
+    return this.world;
   }
 
   getWorldState(): GlobalWorldState {
@@ -115,7 +127,9 @@ export class WorldRuntimeSession {
 
   saveCurrentSlot(legacyRun: GameSimulationState, label?: string): boolean {
     const synced = this.syncFromLegacySim(legacyRun);
-    return this.saveManager.saveSlot(this.activeSlotId, synced, legacyRun, label).ok;
+    const ok = this.saveManager.saveSlot(this.activeSlotId, synced, legacyRun, label).ok;
+    if (ok) this.loadedFromSlot = true;
+    return ok;
   }
 
   saveMetaProgress(progress: SaveProgress): boolean {
@@ -130,6 +144,7 @@ export class WorldRuntimeSession {
   switchSlot(slotId: SaveSlotId): SlotLoadResult {
     this.activeSlotId = slotId;
     const loaded = this.saveManager.loadSlot(slotId);
+    this.loadedFromSlot = Boolean(loaded.data);
     this.world = loaded.data
       ? syncAllNpcSchedules(loaded.data.world)
       : syncAllNpcSchedules(createInitialGlobalWorldState());

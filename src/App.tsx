@@ -458,6 +458,8 @@ export default function App() {
     setSaveFailed(false);
     clearActiveRunState();
     setSavedActiveRunDay(null);
+    const freshWorld = worldSessionRef.current?.resetForNewRun();
+    if (freshWorld) setWorldState(freshWorld);
   }, []);
   const persistRun = useCallback((snapshot: GameSimulationState) => {
     const savedV1 = saveActiveRunState(snapshot);
@@ -1664,21 +1666,27 @@ export default function App() {
     }
     sceneBridgeRef.current = bridge;
 
-    // Restore saved player region & exact position from Save v2 slot cleanly on reload!
-    const restoredWorld = worldSessionRef.current?.getWorldState();
+    // Restore saved player region & exact position from Save v2 slot cleanly on reload (R01, R02, R03)!
+    const sess = worldSessionRef.current;
+    const restoredWorld = sess?.getWorldState();
     if (
+      sess?.hasLoadedSlot() &&
       restoredWorld &&
       !hasUrlOverride &&
-      (restoredWorld.currentRegion === 'R02_OLD_VILLAGE' ||
+      (restoredWorld.currentRegion === 'R01_QUIET_MEADOW' ||
+        restoredWorld.currentRegion === 'R02_OLD_VILLAGE' ||
         restoredWorld.currentRegion === 'R03_GREAT_FOREST')
     ) {
+      const pos = restoredWorld.playerPosition;
       bridge.setWorldState(restoredWorld);
-      void bridge.enterRegion(restoredWorld.currentRegion, {
-        x: restoredWorld.playerPosition.x,
-        y: restoredWorld.playerPosition.y,
-        z: restoredWorld.playerPosition.z,
-        yaw: restoredWorld.playerYaw,
-      });
+      if (Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
+        void bridge.enterRegion(restoredWorld.currentRegion, {
+          x: pos.x,
+          y: Number.isFinite(pos.y) ? pos.y : 0,
+          z: pos.z,
+          yaw: Number.isFinite(restoredWorld.playerYaw) ? restoredWorld.playerYaw : 0,
+        });
+      }
     }
 
     const params = new URLSearchParams(window.location.search);

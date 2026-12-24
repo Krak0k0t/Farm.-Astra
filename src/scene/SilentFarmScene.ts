@@ -708,6 +708,9 @@ export function mountSilentFarmScene(
         const ax = arrival?.x ?? 0;
         const az = arrival?.z ?? 2;
         const ayaw = arrival?.yaw ?? 0;
+        if (arrival) {
+          lastArrivalKey = `${simState.day}:${simState.phase}:playing`;
+        }
         const gy = applyRegionEntryTransform(ax, az, ayaw);
         activeWorldState = {
           ...activeWorldState,
@@ -7104,6 +7107,15 @@ export function mountSilentFarmScene(
       return enterRegionInternal(regionId, arrival);
     },
     getPlayerTransform() {
+      if (activeInteriorId !== null && hasOutdoorSnapshot) {
+        return {
+          regionId: activeStreamedRegion?.regionId ?? 'R01_QUIET_MEADOW',
+          x: savedOutdoorPlayerPos.x,
+          y: savedOutdoorPlayerPos.y,
+          z: savedOutdoorPlayerPos.z,
+          yaw: savedOutdoorPlayerYaw,
+        };
+      }
       return {
         regionId: activeStreamedRegion?.regionId ?? 'R01_QUIET_MEADOW',
         x: garr.group.position.x,

@@ -140,3 +140,30 @@ test('End-to-end Task 03 integration: v1 migration -> live world state -> stream
 
   streamer.dispose();
 });
+
+test('Save v2 tracks loaded slot state and preserves exact R01 player position & yaw across reload, resetting on new run', () => {
+  const storage = makeMemoryStorage();
+  const fresh = new WorldRuntimeSession(storage);
+  assert.equal(fresh.hasLoadedSlot(), false);
+
+  const simDay1 = createStateForChapter('ch_1', 'classic');
+  fresh.replaceWorldState({
+    ...fresh.getWorldState(),
+    currentRegion: 'R01_QUIET_MEADOW',
+    playerPosition: { x: 14.5, y: 0.2, z: -11.75 },
+    playerYaw: 1.35,
+  });
+  assert.equal(fresh.saveCurrentSlot(simDay1, 'R01 Exact Position'), true);
+  assert.equal(fresh.hasLoadedSlot(), true);
+
+  const reloaded = new WorldRuntimeSession(storage);
+  assert.equal(reloaded.hasLoadedSlot(), true);
+  assert.equal(reloaded.getWorldState().currentRegion, 'R01_QUIET_MEADOW');
+  assert.deepEqual(reloaded.getWorldState().playerPosition, { x: 14.5, y: 0.2, z: -11.75 });
+  assert.equal(reloaded.getWorldState().playerYaw, 1.35);
+
+  const resetWorld = reloaded.resetForNewRun();
+  assert.equal(reloaded.hasLoadedSlot(), false);
+  assert.equal(resetWorld.currentRegion, 'R01_QUIET_MEADOW');
+  assert.deepEqual(resetWorld.playerPosition, { x: 0, y: 0, z: 2.0 });
+});
