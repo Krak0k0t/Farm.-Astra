@@ -31,6 +31,7 @@ import { createOldVillageRegion } from './regions/oldVillageRegion';
 import { createGreatForestRegion } from './regions/greatForestRegion';
 import { createLakeCountryRegion } from './regions/lakeCountryRegion';
 import { createOldHighwayRegion } from './regions/oldHighwayRegion';
+import { createAbandonedParkRegion } from './regions/abandonedParkRegion';
 import {
   buildTransitionSignpost,
   type PlayableRegionHandle,
@@ -627,6 +628,9 @@ export function mountSilentFarmScene(
   outdoorRoot.add(
     buildTransitionSignpost(0, getMeadowTerrainHeight(0, 56), 56, Math.PI, 0xf2c98a)
   );
+  outdoorRoot.add(
+    buildTransitionSignpost(46, getMeadowTerrainHeight(46, -48), -48, Math.PI * 0.75, 0xd8a8f0)
+  );
 
   let activeWorldState: GlobalWorldState = createInitialGlobalWorldState();
   const worldStreaming = new WorldStreamingController(scene);
@@ -640,6 +644,7 @@ export function mountSilentFarmScene(
   worldStreaming.registerRegionFactory('R03_GREAT_FOREST', createGreatForestRegion);
   worldStreaming.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
   worldStreaming.registerRegionFactory('R05_OLD_HIGHWAY', createOldHighwayRegion);
+  worldStreaming.registerRegionFactory('R06_ABANDONED_PARK', createAbandonedParkRegion);
   worldStreaming.adoptMountedRegion(r01AdoptedInstance);
 
   const r01TransitionInteractables: readonly RegionInteractable[] = [
@@ -685,6 +690,17 @@ export function mountSilentFarmScene(
       x: 0,
       y: getMeadowTerrainHeight(0, 56),
       z: 56,
+      radius: 4.5,
+    },
+    {
+      id: 'tp_meadow_to_park',
+      kind: 'transition',
+      transitionId: 'tp_meadow_to_park',
+      labelRu: 'Заброшенный парк — «Тихий Сквер» (R06)',
+      labelEn: 'Abandoned Park — Quiet Square (R06)',
+      x: 46,
+      y: getMeadowTerrainHeight(46, -48),
+      z: -48,
       radius: 4.5,
     },
   ];
@@ -797,7 +813,9 @@ export function mountSilentFarmScene(
             ? 69
             : targetRegionId === 'R05_OLD_HIGHWAY'
               ? 0
-              : -28;
+              : targetRegionId === 'R06_ABANDONED_PARK'
+                ? 72
+                : -28;
       const defZ =
         targetRegionId === 'R02_OLD_VILLAGE'
           ? 8
@@ -805,7 +823,9 @@ export function mountSilentFarmScene(
             ? 12
             : targetRegionId === 'R05_OLD_HIGHWAY'
               ? 70
-              : -68;
+              : targetRegionId === 'R06_ABANDONED_PARK'
+                ? -164
+                : -68;
       const ax = arrival?.x ?? defX;
       const az = arrival?.z ?? defZ;
       const gy = applyRegionEntryTransform(ax, az, targetYaw);

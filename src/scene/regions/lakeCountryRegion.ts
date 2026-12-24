@@ -784,6 +784,17 @@ export async function createLakeCountryRegion(
           radius: 4.5,
         },
         {
+          id: 'tp_lake_to_park',
+          kind: 'transition',
+          transitionId: 'tp_lake_to_park',
+          labelRu: 'Северная набережная → Заброшенный парк (R06)',
+          labelEn: 'Northern Promenade → Abandoned Park (R06)',
+          x: 245,
+          y: getLakeCountryTerrainHeight(245, -155),
+          z: -155,
+          radius: 4.5,
+        },
+        {
           id: 'obj_vodov_yard',
           kind: 'poi',
           labelRu: 'Лодочная верфь и маячный столб Водова',

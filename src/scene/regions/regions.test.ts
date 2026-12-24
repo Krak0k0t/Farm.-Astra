@@ -19,6 +19,10 @@ import {
   getOldHighwayTerrainHeight,
 } from './oldHighwayRegion';
 import {
+  createAbandonedParkRegion,
+  getAbandonedParkTerrainHeight,
+} from './abandonedParkRegion';
+import {
   ALL_CHAPTER_IDS,
   createSecretClickTracker,
   getDefaultSaveProgress,
@@ -150,6 +154,9 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     'klavdia_streltsova',
     'stepan_kolyosny',
     'nikolay_conductor',
+    'lev_solovyov',
+    'inna_steklova',
+    'boris_karuselny',
   ] as const) {
     const ruDlg = buildRegionNpcDialogue(id, world, true);
     const enDlg = buildRegionNpcDialogue(id, world, false);
@@ -267,6 +274,54 @@ test('R05 Old Highway builds Southern Pass elevation, Lower Apiaries stop, 3 can
   assert.equal(r4.ok, true);
   assert.equal(r4.activeRegionId, 'R04_LAKE_COUNTRY');
   assert.ok((r4.disposalStats?.geometriesDisposed ?? 0) > 10, 'R05 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
+});
+
+test('R06 Abandoned Park builds terraced amphitheater, 1954 Carousel, 3 canonical NPCs, R01/R03/R04 transitions, and disposes cleanly', async () => {
+  assert.ok(
+    getAbandonedParkTerrainHeight(230, -444) > getAbandonedParkTerrainHeight(245, -158) + 12.0,
+    'Northern Stone Staircase must rise steeply above Lake Rotunda terrace'
+  );
+  assert.ok(
+    getAbandonedParkTerrainHeight(165, -365) > getAbandonedParkTerrainHeight(225, -290) + 3.5,
+    'Summer Cinema upper terrace must rise above Central Carousel plaza'
+  );
+
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R06_ABANDONED_PARK', createAbandonedParkRegion);
+  streamer.registerRegionFactory('R04_LAKE_COUNTRY', createLakeCountryRegion);
+
+  const world = createInitialGlobalWorldState();
+  const r6 = await streamer.loadRegion('R06_ABANDONED_PARK', world);
+  assert.equal(r6.ok, true);
+  assert.equal(r6.activeRegionId, 'R06_ABANDONED_PARK');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const parkHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createAbandonedParkRegion>>;
+  parkHandle.update(0.05, 1.5, {
+    world: r6.world,
+    playerX: 225,
+    playerZ: -290,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  const interactables = parkHandle.getInteractables(r6.world);
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_park_to_meadow'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_park_to_forest'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_park_to_lake'));
+  assert.ok(interactables.some((i) => i.npcId === 'lev_solovyov'));
+  assert.ok(interactables.some((i) => i.npcId === 'boris_karuselny'));
+  assert.ok(interactables.some((i) => i.collectionId === 'col_park_reels'));
+
+  // Transition R06 -> R04 via Lake Rotunda Steps
+  const r4 = await streamer.transitionThroughGate('tp_park_to_lake', r6.world);
+  assert.equal(r4.ok, true);
+  assert.equal(r4.activeRegionId, 'R04_LAKE_COUNTRY');
+  assert.ok((r4.disposalStats?.geometriesDisposed ?? 0) > 10, 'R06 geometries must be disposed on unload');
 
   streamer.dispose();
   assert.equal(streamer.getDiagnostics().mountedRootCount, 0);

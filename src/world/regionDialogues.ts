@@ -20,7 +20,8 @@ export interface RegionDialogueResult {
       | 'forest_logging_pact'
       | 'mila_mask_fate'
       | 'southern_pass_fate'
-      | 'act2_bus_choice';
+      | 'act2_bus_choice'
+      | 'park_carousel_restored';
     value: string;
     consequence:
       | 'belfry_rings_at_noon'
@@ -28,7 +29,8 @@ export interface RegionDialogueResult {
       | 'forest_pact_signed'
       | 'mila_unmasked'
       | 'pass_cleared'
-      | 'eleven_released';
+      | 'eleven_released'
+      | 'park_lights_restored';
   };
 }
 
@@ -517,6 +519,76 @@ export function buildRegionNpcDialogue(
                 decisionId: 'act2_bus_choice',
                 value: 'release_eleven',
                 consequence: 'eleven_released',
+              }
+            : undefined,
+      };
+
+    case 'lev_solovyov':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Тише, послушай акустику каменной чаши... Я Лев Соловьёв. У всей Долины нынче затяжной ре-минорный гул — словно игла застряла на старой пластинке.',
+              trust >= 44
+                ? 'Я нашёл акустический закон снятия петли: если в орган-шарманку вставить живой интервал без повтора, Корневая память перестаёт крутить один и тот же такт.'
+                : 'Настрой со мной барабан органа и собери старые пластинки Сквера — вернём Долине честный финал вальса.',
+            ]
+          : [
+              'Listen to the stone amphitheater’s acoustics… I’m Maestro Lev Solovyov. The whole Valley hums in a stuck D-minor loop, like a needle caught in a groove.',
+              trust >= 44
+                ? 'I discovered how to lift the needle: place one living, non-repeating chord into the barrel organ and Root Memory stops looping the same bar.'
+                : 'Help me tune the organ barrel and gather Quiet Square’s records so the waltz can finally end cleanly.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 12 },
+        unlockEventId: 'evt_park_waltz_retune',
+        unlockSecret: trust >= 44 ? 'solovyov_waltz_unloop_key' : undefined,
+      };
+
+    case 'inna_steklova':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Не двигайся секунду — свет в оранжерее сегодня как на плёнке 1966 года. Инна Стеклова, фотограф.',
+              trust >= 44
+                ? 'Покажу тебе красную папку из тёмной комнаты: на свежих кадрах за твоим плечом проявляется Наблюдатель, а у пруда — юная Вера Веснова. Это не призраки, а двойная экспозиция памяти.'
+                : 'Загляни в Стеклянную оранжерею и Летний кинотеатр — старые кадры помнят то, о чём старожилы предпочитают молчать.',
+            ]
+          : [
+              'Hold still a moment—the conservatory light looks straight out of 1966. Inna Steklova, photographer.',
+              trust >= 44
+                ? 'I’ll show you my red darkroom folder: fresh negatives reveal the Watcher behind you and young Vera by the pond. Not ghosts—double exposures of memory.'
+                : 'Visit the Glass Conservatory and Summer Cinema—old film remembers what the elders keep quiet.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 12, secret: 14 },
+        unlockSecret: trust >= 44 ? 'inna_red_folder_exposures' : undefined,
+      };
+
+    case 'boris_karuselny':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Эх, какая карусель была в пятьдесят четвёртом! Борис Карусельный — смотритель, резчик и хранитель старых фонарей «Тихого Сквера».',
+              trust >= 42
+                ? 'Зажжём фонари Сквера и запустим карусель на один живой круг! А заодно покажу тебе спрятанный в 1994 году одиннадцатый чемодан — в нём проявился рисунок твоего дома.'
+                : 'Помоги восстановить ярмарочные фонари у карусели — пусть Сквер снова светится тёплым янтарём, а не сырым туманом.',
+            ]
+          : [
+              'Ah, what a carousel she was back in ’54! Boris Karuselny—caretaker, woodcarver, and keeper of Quiet Square’s lanterns.',
+              trust >= 42
+                ? 'Let’s light the park lanterns and spin one living turn of the carousel! And I’ll show you the hidden eleventh suitcase from ’94—with a sketch of your house inside.'
+                : 'Help restore the fairground lanterns around the carousel so Quiet Square glows warm again.',
+            ],
+        relationshipDelta: { trust: 14, warmth: 14, secret: 10 },
+        unlockEventId: 'evt_park_lantern_festival',
+        unlockSecret: trust >= 42 ? 'boris_suitcase_11_secret' : undefined,
+        decisionHook:
+          trust >= 42
+            ? {
+                decisionId: 'park_carousel_restored',
+                value: 'lit',
+                consequence: 'park_lights_restored',
               }
             : undefined,
       };
