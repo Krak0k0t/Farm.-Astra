@@ -117,3 +117,24 @@ test('GlobalWorldState advances clock across season/year rollovers, records deci
   assert.equal(synced.regions.R08_ROOT_GALLERY.unlocked, true);
   assert.ok(synced.regions.R01_QUIET_MEADOW.discoveredCollections.col_meadow_artifacts?.includes('cellar_key'));
 });
+
+test('Continuous clock survives syncWorldStateFromLegacySim across day phase boundaries without rewinding', () => {
+  const simDay1 = createStateForChapter('ch_1', 'classic');
+  let world = createInitialGlobalWorldState();
+  world = syncWorldStateFromLegacySim(world, simDay1);
+
+  // Advance continuous clock from morning (08:00 = 480) into chores (12:20 = 740)
+  world = advanceWorldClock(world, 260, simDay1);
+  assert.equal(world.time.minuteOfDay, 740);
+  assert.equal(world.time.phase, 'chores');
+
+  // Re-sync with legacy sim still in 'morning' on day 1 must NOT rewind the clock
+  const resynced = syncWorldStateFromLegacySim(world, simDay1);
+  assert.equal(resynced.time.minuteOfDay, 740);
+  assert.equal(resynced.time.phase, 'chores');
+
+  // Advancing legacy sim explicitly to 'evening' moves clock forward to evening default
+  const eveningSync = syncWorldStateFromLegacySim(resynced, { ...simDay1, phase: 'evening' });
+  assert.ok(eveningSync.time.minuteOfDay >= 1200);
+  assert.equal(eveningSync.time.phase, 'evening');
+});

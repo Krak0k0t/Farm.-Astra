@@ -195,12 +195,21 @@ export function syncWorldStateFromLegacySim(
 ): GlobalWorldState {
   const nextAct = Math.max(world.act, deriveActFromLegacySim(sim)) as ActNumber;
   const season = resolveSeasonForDay(sim.day, sim.campaignMode);
+  const phaseDefaultMinute = dayPhaseToDefaultMinute(sim.phase);
+  const sameDayAndCampaign =
+    sim.day === world.time.day && sim.campaignMode === world.activeCampaign;
   const minuteOfDay =
     sim.day === 12 && Number.isFinite(sim.day12ClockMinutes)
       ? Math.max(0, Math.min(1439, sim.day12ClockMinutes))
-      : sim.day === world.time.day && sim.phase === world.time.phase
-        ? world.time.minuteOfDay
-        : dayPhaseToDefaultMinute(sim.phase);
+      : sameDayAndCampaign
+        ? Math.max(world.time.minuteOfDay, phaseDefaultMinute)
+        : phaseDefaultMinute;
+  const effectivePhase =
+    sim.day === 12 && Number.isFinite(sim.day12ClockMinutes)
+      ? sim.phase
+      : sameDayAndCampaign
+        ? minuteToDayPhase(minuteOfDay)
+        : sim.phase;
 
   const consequences = [...world.consequences];
   if (sim.ending === 'solstice' && !consequences.includes('root_memory_healed')) {
@@ -288,7 +297,7 @@ export function syncWorldStateFromLegacySim(
       dayOfSeason: ((Math.max(1, sim.day) - 1) % DAYS_PER_SEASON) + 1,
       season,
       minuteOfDay,
-      phase: sim.phase,
+      phase: effectivePhase,
     },
     weather,
     regions,
