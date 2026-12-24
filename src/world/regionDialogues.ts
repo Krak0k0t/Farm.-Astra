@@ -624,6 +624,23 @@ export function buildRegionNpcDialogue(
             : undefined,
       };
 
+    case 'vera_vesnova':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Не бойся янтарного света, Гарр... Я Вера. Тётушка Ро всегда оставляла ужин на двоих, даже когда зима 1969 года закрыла лёд на Зеркальном.',
+              'Спасибо, что дошёл до Сердцевины Живого Семени с живым теплом. Передай Ро, что дом больше не обязан бояться пустых зим — пора отпустить застывшую память и жить дальше.',
+            ]
+          : [
+              'Do not fear the amber light, Garr… I am Vera. Aunt Ro always set supper for two, even after the winter of 1969 closed Mirror Lake’s ice.',
+              'Thank you for bringing living warmth down to the Solstice Seed Core. Tell Ro the house no longer needs to fear empty winters—it is time to let frozen memory rest and live on.',
+            ],
+        relationshipDelta: { trust: 18, warmth: 20, secret: 20 },
+        unlockEventId: 'evt_gallery_solstice_core',
+        unlockSecret: 'vera_1969_sisters_farewell',
+      };
+
     default:
       return {
         speakerName,

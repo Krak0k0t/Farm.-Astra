@@ -795,6 +795,17 @@ export async function createLakeCountryRegion(
           radius: 4.5,
         },
         {
+          id: 'tp_lake_grotto_to_gallery',
+          kind: 'transition',
+          transitionId: 'tp_lake_grotto_to_gallery',
+          labelRu: 'Карстовый грот → Галерея корней (R08)',
+          labelEn: 'Karst Grotto → Root Gallery (R08)',
+          x: 465,
+          y: 0.4,
+          z: 38,
+          radius: 4.8,
+        },
+        {
           id: 'obj_vodov_yard',
           kind: 'poi',
           labelRu: 'Лодочная верфь и маячный столб Водова',

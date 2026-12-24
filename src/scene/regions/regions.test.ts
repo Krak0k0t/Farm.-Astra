@@ -27,6 +27,10 @@ import {
   getNorthernLandsTerrainHeight,
 } from './northernLandsRegion';
 import {
+  createRootGalleryRegion,
+  getRootGalleryTerrainHeight,
+} from './rootGalleryRegion';
+import {
   ALL_CHAPTER_IDS,
   createSecretClickTracker,
   getDefaultSaveProgress,
@@ -162,6 +166,7 @@ test('Secret 5+ click unlock opens all 8 chapters & 4 campaigns without erasing 
     'inna_steklova',
     'boris_karuselny',
     'ksenia_lednyova',
+    'vera_vesnova',
   ] as const) {
     const ruDlg = buildRegionNpcDialogue(id, world, true);
     const enDlg = buildRegionNpcDialogue(id, world, false);
@@ -374,6 +379,55 @@ test('R07 Northern Lands builds Hoarfrost Ridge elevation, Horizon-4 Observatory
   assert.equal(r6.ok, true);
   assert.equal(r6.activeRegionId, 'R06_ABANDONED_PARK');
   assert.ok((r6.disposalStats?.geometriesDisposed ?? 0) > 10, 'R07 geometries must be disposed on unload');
+
+  streamer.dispose();
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 0);
+});
+
+test('R08 Root Gallery builds 3-tier subterranean vault, Solstice Seed Core, Seven Feathers Altar, Vera Echo, all 4 exits, and disposes cleanly', async () => {
+  assert.ok(
+    getRootGalleryTerrainHeight(0, 0) <= -27.5,
+    'Tier 3 Solstice Seed Core must sit at -28m deep'
+  );
+  assert.ok(
+    getRootGalleryTerrainHeight(14, 12) > getRootGalleryTerrainHeight(0, 0) + 15.0,
+    'Tier 1 Seven Feathers Altar must sit well above the Solstice Core'
+  );
+
+  const scene = new THREE.Scene();
+  const streamer = new WorldStreamingController(scene);
+  streamer.registerRegionFactory('R08_ROOT_GALLERY', createRootGalleryRegion);
+  streamer.registerRegionFactory('R07_NORTHERN_LANDS', createNorthernLandsRegion);
+
+  const world = createInitialGlobalWorldState();
+  const r8 = await streamer.loadRegion('R08_ROOT_GALLERY', world);
+  assert.equal(r8.ok, true);
+  assert.equal(r8.activeRegionId, 'R08_ROOT_GALLERY');
+  assert.equal(streamer.getDiagnostics().mountedRootCount, 1);
+
+  const galHandle = streamer.getActiveInstance() as Awaited<ReturnType<typeof createRootGalleryRegion>>;
+  galHandle.update(0.05, 1.5, {
+    world: r8.world,
+    playerX: 0,
+    playerZ: -8,
+    playerSpeed: 0,
+    speakingNpcId: null,
+  });
+
+  const interactables = galHandle.getInteractables(r8.world);
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_gallery_to_meadow_pond'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_gallery_to_meadow_cellar'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_gallery_to_lake_grotto'));
+  assert.ok(interactables.some((i) => i.transitionId === 'tp_gallery_to_north_shaft'));
+  assert.ok(interactables.some((i) => i.npcId === 'vera_vesnova'));
+  assert.ok(interactables.some((i) => i.collectionId === 'col_amber_imprints'));
+  assert.ok(interactables.some((i) => i.id === 'obj_solstice_seed_core'));
+
+  // Ascend R08 -> R07 via Borehole Shaft #4
+  const r7 = await streamer.transitionThroughGate('tp_gallery_to_north_shaft', r8.world);
+  assert.equal(r7.ok, true);
+  assert.equal(r7.activeRegionId, 'R07_NORTHERN_LANDS');
+  assert.ok((r7.disposalStats?.geometriesDisposed ?? 0) > 10, 'R08 geometries must be disposed on unload');
 
   streamer.dispose();
   assert.equal(streamer.getDiagnostics().mountedRootCount, 0);

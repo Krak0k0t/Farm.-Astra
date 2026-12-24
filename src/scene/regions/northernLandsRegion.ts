@@ -410,6 +410,17 @@ export async function createNorthernLandsRegion(
           radius: 4.5,
         },
         {
+          id: 'tp_north_shaft_to_gallery',
+          kind: 'transition',
+          transitionId: 'tp_north_shaft_to_gallery',
+          labelRu: 'Буровая штольня № 4 → Галерея корней (R08)',
+          labelEn: 'Borehole Shaft #4 → Root Gallery (R08)',
+          x: 112,
+          y: getNorthernLandsTerrainHeight(112, -736),
+          z: -736,
+          radius: 4.5,
+        },
+        {
           id: 'obj_observatory_h4',
           kind: 'poi',
           labelRu: 'Обсерватория «Горизонт-4» (сейсмограф 1974)',
