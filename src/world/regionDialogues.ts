@@ -12,6 +12,7 @@ export interface RegionDialogueResult {
   relationshipDelta: RelationshipDelta;
   unlockEventId?: WorldEventId;
   unlockSecret?: string;
+  grantBoat?: boolean;
   decisionHook?: {
     decisionId: 'village_belfry_restored' | 'letters_1994_fate' | 'forest_logging_pact' | 'mila_mask_fate';
     value: string;
@@ -291,34 +292,47 @@ export function buildRegionNpcDialogue(
         unlockEventId: 'evt_forest_fox_trail',
       };
 
-    case 'arseny_vodov':
+    case 'arseny_vodov': {
+      const grantsBoatNow = !world.inventory.hasBoat && trust >= 35;
       return {
         speakerName,
         lines: ru
-          ? [
-              isEvening
-                ? 'Зажигаю маячный фонарь на столбе — в осенний туман без живого огня на Зеркальное лучше не соваться.'
-                : 'Озеро не торопится, и ты не спеши. Я Арсений Водов, строю лодки и держу паром к Острову Ольховому.',
-              trust >= 45
-                ? 'Вечером 17 октября 1994 года я слышал плеск вёсел в тумане — но нашёл две пустые лодки с сухими вёслами. На чердаке эллинга лежит судовой журнал с их маршрутом к Карстовому гроту.'
-                : highDrift
-                  ? 'Слышишь, какой сегодня неестественный штиль? В такую тишину разговор с другого берега доносится за триста метров.'
-                  : 'Добудешь кедра и смолы — соберу для тебя крепкую вёсельную лодку, чтобы дойти до Острова Ольхового и Затонувшего мыса.',
-            ]
-          : [
-              isEvening
-                ? 'Lighting the beacon lantern—never push off onto Mirror Lake in autumn fog without a living flame.'
-                : 'The lake never hurries, so neither should you. I’m Captain Arseny Vodov—shipwright and ferryman to Alder Island.',
-              trust >= 45
-                ? 'On October 17, 1994 I heard oars in the fog, yet found two empty skiffs with dry blades. Upstairs in my boathouse lies the logbook tracing their course to the Karst Grotto.'
-                : highDrift
-                  ? 'Notice how unnatural the calm is today? On water this still, a whisper carries three hundred meters shore to shore.'
-                  : 'Bring cedar and pitch and I’ll build you a sturdy rowboat to reach Alder Island and Sunken Cape.',
-            ],
+          ? grantsBoatNow
+            ? [
+                'Держи ключи от причальной цепи и пару кедровых вёсел — твоя вёсельная лодка готова и просмолена на совесть!',
+                'Теперь можешь идти не только паромом на Остров Ольховый, но и сам — к Камню Тишины и под Затонувший мыс, к Карстовому гроту.',
+              ]
+            : [
+                isEvening
+                  ? 'Зажигаю маячный фонарь на столбе — в осенний туман без живого огня на Зеркальное лучше не соваться.'
+                  : 'Озеро не торопится, и ты не спеши. Я Арсений Водов, строю лодки и держу паром к Острову Ольховому.',
+                trust >= 45
+                  ? 'Вечером 17 октября 1994 года я слышал плеск вёсел в тумане — но нашёл две пустые лодки с сухими вёслами. На чердаке эллинга лежит судовой журнал с их маршрутом к Карстовому гроту.'
+                  : highDrift
+                    ? 'Слышишь, какой сегодня неестественный штиль? В такую тишину разговор с другого берега доносится за триста метров.'
+                    : 'Можешь переправиться моим тросовым паромом на Остров Ольховый с причала. А как заслужишь доверие — соберу для тебя крепкую вёсельную лодку до Затонувшего мыса.',
+              ]
+          : grantsBoatNow
+            ? [
+                'Here is the mooring key and a pair of cedar oars—your tarred rowboat is ready on the water!',
+                'Now you can cross not only by ferry to Alder Island, but row yourself to the Stone of Silence and Sunken Cape’s Karst Grotto.',
+              ]
+            : [
+                isEvening
+                  ? 'Lighting the beacon lantern—never push off onto Mirror Lake in autumn fog without a living flame.'
+                  : 'The lake never hurries, so neither should you. I’m Captain Arseny Vodov—shipwright and ferryman to Alder Island.',
+                trust >= 45
+                  ? 'On October 17, 1994 I heard oars in the fog, yet found two empty skiffs with dry blades. Upstairs in my boathouse lies the logbook tracing their course to the Karst Grotto.'
+                  : highDrift
+                    ? 'Notice how unnatural the calm is today? On water this still, a whisper carries three hundred meters shore to shore.'
+                    : 'Take my cable ferry from the pier to Alder Island anytime. Earn my trust and I’ll build you a sturdy rowboat for Sunken Cape.',
+              ],
         relationshipDelta: { trust: 14, warmth: 12, secret: 10 },
+        grantBoat: grantsBoatNow,
         unlockEventId: 'evt_lake_first_stream_day',
         unlockSecret: trust >= 45 ? 'vodov_1994_logbook' : undefined,
       };
+    }
 
     case 'polina_zhemchugova':
       if (world.consequences.includes('mila_unmasked')) {

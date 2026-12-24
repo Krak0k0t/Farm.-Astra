@@ -180,6 +180,22 @@ test('R04 Lake Country builds Mirror Lake bathymetry, islands, cliff meteo stati
   assert.ok(interactables.some((i) => i.npcId === 'danila_shchukin'));
   assert.ok(interactables.some((i) => i.npcId === 'oksana_beregovaya'));
   assert.ok(interactables.some((i) => i.collectionId === 'col_lake_relics'));
+  assert.ok(interactables.some((i) => i.id === 'ferry_to_alder_island' && i.localTravelTarget?.requiresBoat === false));
+  assert.ok(interactables.some((i) => i.id === 'boat_alder_to_silence' && i.localTravelTarget?.requiresBoat === true));
+  assert.ok(interactables.some((i) => i.id === 'boat_silence_to_grotto' && i.localTravelTarget?.requiresBoat === true));
+  assert.ok(interactables.some((i) => i.id === 'obj_alder_island'));
+  assert.ok(interactables.some((i) => i.id === 'obj_silence_stone'));
+
+  // Captain Vodov grants the rowboat once trust >= 35
+  const trustedWorld = {
+    ...r4.world,
+    relationships: {
+      ...r4.world.relationships,
+      arseny_vodov: { ...r4.world.relationships.arseny_vodov, trust: 40 },
+    },
+  };
+  const vodovGrantDlg = buildRegionNpcDialogue('arseny_vodov', trustedWorld, true);
+  assert.equal(vodovGrantDlg.grantBoat, true);
 
   lakeHandle.update(0.05, 1.5, {
     world: r4.world,

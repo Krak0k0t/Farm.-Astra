@@ -482,14 +482,35 @@ export async function createLakeCountryRegion(
   root.add(createWoodenPier(326, -76, 8, 1.6, 0, larchWoodMat));
 
   // 4. Two Islands & Karst Grotto on Sunken Cape
-  // Alder Island ruined boathouse (290, 18)
+  // Alder Island ruined boathouse (290, 18), ferry dock (276, 20), and cable line to Vodov's pier
   root.add(createLakeBuilding(290, 18, 6.2, 2.8, 4.8, -0.4, 0x56544e, 0x3a3e38, boxColliders, true));
-  // Stone of Silence monolith (395, -20)
+  root.add(createWoodenPier(276, 20, 7, 2.2, -Math.PI * 0.5, larchWoodMat));
+  const alderBoat = createRowboatMesh(tarredBoatMat, larchWoodMat);
+  alderBoat.position.set(274, 0.02, 23);
+  alderBoat.rotation.y = Math.PI * 0.55;
+  root.add(alderBoat);
+
+  const ferryCableGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(153, 1.35, 26),
+    new THREE.Vector3(214, 0.95, 23),
+    new THREE.Vector3(275, 1.35, 20),
+  ]);
+  const ferryCable = new THREE.Line(
+    ferryCableGeo,
+    new THREE.LineBasicMaterial({ color: 0x3d3832 })
+  );
+  root.add(ferryCable);
+
+  // Stone of Silence monolith (395, -20) & moored skiff
   const silenceMonolith = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 0), limestoneMat);
   silenceMonolith.scale.set(1.0, 1.75, 0.85);
   silenceMonolith.position.set(395, getLakeCountryTerrainHeight(395, -20) + 2.4, -20);
   root.add(silenceMonolith);
   circleColliders.push({ x: 395, z: -20, r: 3.4 });
+  const silenceBoat = createRowboatMesh(tarredBoatMat, larchWoodMat);
+  silenceBoat.position.set(383, 0.02, -17);
+  silenceBoat.rotation.y = -Math.PI * 0.2;
+  root.add(silenceBoat);
 
   // Karst Grotto limestone arch (465, 38)
   const grottoGroup = new THREE.Group();
@@ -664,6 +685,38 @@ export async function createLakeCountryRegion(
         'Through the water comes the steady click of wooden knitting needles and a gentle woman’s voice.',
       ],
     },
+    {
+      id: 'col_lake_alder_logbook',
+      itemId: 'relic_1994_boat_logbook',
+      x: 287,
+      z: 14,
+      labelRu: 'Судовой журнал 1994 года на Острове Ольховом',
+      labelEn: '1994 Boathouse Logbook on Alder Island',
+      ru: [
+        'Промокший, но читаемый судовой журнал в старом эллинге Острова Ольхового.',
+        'Последняя запись от 17 октября 1994 года отмечает две отвязанные лодки, ушедшие в штиль на восток — к Затонувшему мысу.',
+      ],
+      en: [
+        'A damp yet legible boathouse logbook inside Alder Island’s flooded shed.',
+        'Its final entry on October 17, 1994 notes two untied skiffs drifting east in dead calm toward Sunken Cape.',
+      ],
+    },
+    {
+      id: 'col_lake_silence_buoy',
+      itemId: 'relic_acoustic_buoy_echo',
+      x: 391,
+      z: -17,
+      labelRu: 'Акустический буёк у Камня Тишины',
+      labelEn: 'Acoustic Buoy at the Stone of Silence',
+      ru: [
+        'Латунный буёк-резонатор Оксаны у скального останца посреди Зеркального.',
+        'Стрелка прибора мягко откликается на подземный гул — прямо отсюда идёт прямая водная дорога к Карстовому гроту.',
+      ],
+      en: [
+        'Oksana’s brass acoustic resonator buoy anchored beside the Stone of Silence.',
+        'Its needle hums in resonance with the subterranean current leading straight to the Karst Grotto.',
+      ],
+    },
   ] as const;
 
   const relicMeshes = new Map<string, THREE.Mesh>();
@@ -811,6 +864,165 @@ export async function createLakeCountryRegion(
             'A half-submerged limestone arch exhaling warm amber mist from beneath the Valley.',
             'This is the water gate to the Root Gallery (R08)—where the two empty boats drifted in October 1994.',
           ],
+        },
+        {
+          id: 'obj_alder_island',
+          kind: 'poi',
+          labelRu: 'Затопленный эллинг Острова Ольхового',
+          labelEn: 'Alder Island Flooded Boathouse',
+          x: 290,
+          y: getLakeCountryTerrainHeight(290, 18),
+          z: 18,
+          radius: 4.5,
+          eventId: 'evt_lake_frozen_crossing',
+          inspectRu: [
+            'Старые свайные мостки Острова Ольхового помнят вечер 17 октября 1994 года.',
+            'На внутренней балке вырезаны одиннадцать зарубок — ровно по числу пассажиров последнего рейса.',
+          ],
+          inspectEn: [
+            'Alder Island’s sunken timber pilings remember the evening of October 17, 1994.',
+            'Eleven notches are carved into the inner beam—one for each passenger of the final bus.',
+          ],
+        },
+        {
+          id: 'obj_silence_stone',
+          kind: 'poi',
+          labelRu: 'Камень Тишины (акустический останец)',
+          labelEn: 'Stone of Silence (Acoustic Monolith)',
+          x: 395,
+          y: getLakeCountryTerrainHeight(395, -20),
+          z: -20,
+          radius: 4.8,
+          inspectRu: [
+            'Отвесный известняковый останец посреди озера, где штиль отражает малейший шёпот с берегов.',
+            'Если приложить ладонь к камню, ощущается ровное тёплое биение со стороны Карстового грота.',
+          ],
+          inspectEn: [
+            'A sheer limestone monolith in mid-lake where calm water reflects the faintest shore whisper.',
+            'Press a palm to the stone and you feel a steady warm pulse from the Karst Grotto.',
+          ],
+        },
+        {
+          id: 'ferry_to_alder_island',
+          kind: 'poi',
+          labelRu: 'Паром Водова → Остров Ольховый',
+          labelEn: 'Vodov’s Cable Ferry → Alder Island',
+          x: 151,
+          y: 0.45,
+          z: 26,
+          radius: 4.2,
+          localTravelTarget: {
+            x: 280,
+            z: 20,
+            yaw: Math.PI * 0.5,
+            requiresBoat: false,
+            bannerRu: 'Переправа паромом → Остров Ольховый',
+            bannerEn: 'Cable Ferry Crossing → Alder Island',
+          },
+        },
+        {
+          id: 'ferry_alder_to_boatyard',
+          kind: 'poi',
+          labelRu: 'Паром → Лодочная верфь Водова',
+          labelEn: 'Cable Ferry → Vodov’s Boatyard',
+          x: 277,
+          y: 1.0,
+          z: 20,
+          radius: 4.2,
+          localTravelTarget: {
+            x: 146,
+            z: 28,
+            yaw: -Math.PI * 0.5,
+            requiresBoat: false,
+            bannerRu: 'Возвращение паромом → Лодочная верфь',
+            bannerEn: 'Ferry Return → Vodov’s Boatyard',
+          },
+        },
+        {
+          id: 'boat_alder_to_silence',
+          kind: 'poi',
+          labelRu: 'Вёсельная лодка → Камень Тишины',
+          labelEn: 'Rowboat → Stone of Silence',
+          x: 304,
+          y: 1.0,
+          z: 14,
+          radius: 4.2,
+          localTravelTarget: {
+            x: 386,
+            z: -18,
+            yaw: Math.PI * 0.35,
+            requiresBoat: true,
+            bannerRu: 'Вёсельная лодка → Камень Тишины',
+            bannerEn: 'Rowboat Crossing → Stone of Silence',
+            lockedRu: [
+              'До Камня Тишины паромный трос не дотягивается — нужна собственная вёсельная лодка.',
+              'Поговори с капитаном Арсением Водовым на верфи, чтобы получить ключи от лодки.',
+            ],
+            lockedEn: [
+              'The ferry cable does not reach the Stone of Silence—you need your own rowboat.',
+              'Talk to Captain Arseny Vodov at the boatyard to earn your skiff.',
+            ],
+          },
+        },
+        {
+          id: 'boat_silence_to_grotto',
+          kind: 'poi',
+          labelRu: 'Вёсельная лодка → Карстовый грот',
+          labelEn: 'Rowboat → Karst Grotto (Sunken Cape)',
+          x: 403,
+          y: 2.0,
+          z: -15,
+          radius: 4.5,
+          localTravelTarget: {
+            x: 458,
+            z: 38,
+            yaw: Math.PI * 0.5,
+            requiresBoat: true,
+            bannerRu: 'Вёсельная лодка → Карстовый грот',
+            bannerEn: 'Rowboat Voyage → Karst Grotto',
+          },
+        },
+        {
+          id: 'boat_yard_to_grotto',
+          kind: 'poi',
+          labelRu: 'Вёсельная лодка → Карстовый грот',
+          labelEn: 'Rowboat → Karst Grotto (Sunken Cape)',
+          x: 148,
+          y: 0.45,
+          z: 31,
+          radius: 3.8,
+          localTravelTarget: {
+            x: 458,
+            z: 38,
+            yaw: Math.PI * 0.5,
+            requiresBoat: true,
+            bannerRu: 'Вёсельная лодка → Карстовый грот',
+            bannerEn: 'Rowboat Voyage → Karst Grotto',
+            lockedRu: [
+              'Без вёсельной лодки к Затонувшему мысу не подойти — сначала поговори с капитаном Водовым.',
+            ],
+            lockedEn: [
+              'You cannot reach Sunken Cape without a rowboat—talk to Captain Vodov first.',
+            ],
+          },
+        },
+        {
+          id: 'boat_grotto_to_boatyard',
+          kind: 'poi',
+          labelRu: 'Вернуться на лодке → Верфь Водова',
+          labelEn: 'Row Back → Vodov’s Boatyard',
+          x: 456,
+          y: 0.35,
+          z: 38,
+          radius: 4.5,
+          localTravelTarget: {
+            x: 146,
+            z: 28,
+            yaw: -Math.PI * 0.5,
+            requiresBoat: false,
+            bannerRu: 'Возвращение на лодке → Верфь Водова',
+            bannerEn: 'Rowboat Return → Vodov’s Boatyard',
+          },
         },
       ];
 

@@ -366,6 +366,7 @@ export interface SceneExternalBridge {
     arrival?: { x: number; y?: number; z: number; yaw?: number }
   ) => Promise<boolean>;
   getPlayerTransform: () => { regionId: RegionId; x: number; y: number; z: number; yaw: number };
+  teleportTo: (x: number, z: number, yaw?: number) => number;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   setKeyBindings: (bindings: KeyBindings) => void;
   setPattern: (pattern: HudPatternId) => void;
@@ -7149,6 +7150,9 @@ export function mountSilentFarmScene(
         z: garr.group.position.z,
         yaw: garr.group.rotation.y,
       };
+    },
+    teleportTo(x, z, yaw = 0) {
+      return applyRegionEntryTransform(x, z, yaw);
     },
     dispose() {
       disposed = true;

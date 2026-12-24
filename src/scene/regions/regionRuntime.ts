@@ -47,6 +47,16 @@ export interface RegionInteractable {
   readonly secretId?: string;
   readonly inspectRu?: string[];
   readonly inspectEn?: string[];
+  readonly localTravelTarget?: {
+    readonly x: number;
+    readonly z: number;
+    readonly yaw: number;
+    readonly requiresBoat?: boolean;
+    readonly bannerRu?: string;
+    readonly bannerEn?: string;
+    readonly lockedRu?: string[];
+    readonly lockedEn?: string[];
+  };
 }
 
 export interface RegionAtmosphereTarget {

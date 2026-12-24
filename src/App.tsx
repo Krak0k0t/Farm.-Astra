@@ -1484,6 +1484,16 @@ export default function App() {
         };
         sess.replaceWorldState(nextWorld);
       }
+      if (dlg.grantBoat && !nextWorld.inventory.hasBoat) {
+        nextWorld = {
+          ...nextWorld,
+          inventory: {
+            ...nextWorld.inventory,
+            hasBoat: true,
+          },
+        };
+        sess.replaceWorldState(nextWorld);
+      }
       sess.saveCurrentSlot(curSim);
       setWorldState(nextWorld);
       sceneBridgeRef.current?.setWorldState(nextWorld);
@@ -1493,6 +1503,52 @@ export default function App() {
         speakerName: dlg.speakerName,
         lines: dlg.lines,
       });
+      return;
+    }
+
+    // Intra-region ferry / rowboat crossing (e.g., Vodov's Ferry -> Alder Island, Rowboat -> Stone of Silence / Karst Grotto)
+    if (item.localTravelTarget) {
+      const target = item.localTravelTarget;
+      let nextWorld = sess.getWorldState();
+      const canCross =
+        !target.requiresBoat ||
+        nextWorld.inventory.hasBoat ||
+        nextWorld.time.season === 'winter';
+      if (!canCross) {
+        audioEngine.playUiClick();
+        setActiveDialogue({
+          speakerId: 'narrator',
+          speakerName: ru ? item.labelRu : item.labelEn,
+          lines: ru
+            ? target.lockedRu ?? [
+                'Для этого перехода нужна собственная вёсельная лодка. Поговори с капитаном Арсением Водовым на верфи.',
+              ]
+            : target.lockedEn ?? [
+                'You need your own rowboat for this crossing. Talk to Captain Arseny Vodov at the boatyard.',
+              ],
+        });
+        return;
+      }
+
+      const gy = sceneBridgeRef.current?.teleportTo(target.x, target.z, target.yaw) ?? 0.5;
+      nextWorld = {
+        ...nextWorld,
+        playerPosition: { x: target.x, y: gy, z: target.z },
+        playerYaw: target.yaw,
+      };
+      sess.replaceWorldState(nextWorld);
+      if (item.eventId) {
+        nextWorld = sess.triggerAndCompleteEvent(item.eventId, curSim.unlockedArtifacts);
+      }
+      sess.saveCurrentSlot(curSim);
+      setWorldState(nextWorld);
+      sceneBridgeRef.current?.setWorldState(nextWorld);
+      audioEngine.playActionSfx('water');
+      const banner = ru
+        ? target.bannerRu ?? item.labelRu
+        : target.bannerEn ?? item.labelEn;
+      setDayBanner(banner);
+      window.setTimeout(() => setDayBanner(null), 3000);
       return;
     }
 
