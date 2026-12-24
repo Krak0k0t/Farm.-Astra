@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
+import { WorldRuntimeSession } from './world';
 import {
   advanceToNextDay,
   clearActiveRunState,
@@ -171,7 +172,18 @@ export default function App() {
     );
   }, []);
 
-  const [saveProgress, setSaveProgress] = useState<SaveProgress>(() => loadSaveProgress());
+  const worldSessionRef = useRef<WorldRuntimeSession | null>(null);
+  if (!worldSessionRef.current) {
+    worldSessionRef.current = new WorldRuntimeSession();
+  }
+
+  const [saveProgress, setSaveProgress] = useState<SaveProgress>(() => {
+    const meta = worldSessionRef.current?.getSaveManager().loadMeta();
+    if (meta && (meta.status === 'ok' || meta.status === 'migrated_from_v1' || meta.status === 'recovered_from_backup')) {
+      return meta.data.progress;
+    }
+    return loadSaveProgress();
+  });
   const [savedActiveRunDay, setSavedActiveRunDay] = useState<number | null>(() => {
     if (hasUrlOverride) return null;
     const saved = loadActiveRunState();
@@ -402,7 +414,9 @@ export default function App() {
     setSavedActiveRunDay(null);
   }, []);
   const persistRun = useCallback((snapshot: GameSimulationState) => {
-    const saved = saveActiveRunState(snapshot);
+    const savedV1 = saveActiveRunState(snapshot);
+    const savedV2 = worldSessionRef.current?.saveCurrentSlot(snapshot) ?? true;
+    const saved = savedV1 || savedV2;
     sessionRun.current = saved ? null : snapshot;
     setSaveFailed(!saved);
   }, []);
@@ -1496,10 +1510,18 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldRequested]);
 
-  // Push live React state & adaptive device updates into Three.js bridge
+  // Push live React state & GlobalWorldState updates into Three.js bridge
   useEffect(() => {
+    const nextWorld = worldSessionRef.current?.syncFromLegacySim(sim);
     sceneBridgeRef.current?.setGameState(sim, screenState);
-  }, [sim, screenState]);
+    if (nextWorld) {
+      sceneBridgeRef.current?.setWorldState(nextWorld);
+    }
+  }, [sim, screenState, worldRequested]);
+
+  useEffect(() => {
+    worldSessionRef.current?.saveMetaProgress(saveProgress);
+  }, [saveProgress]);
 
   useEffect(() => {
     sceneBridgeRef.current?.setGraphicsQuality(graphics);

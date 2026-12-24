@@ -16,6 +16,14 @@ import {
   normalizeWorldToMinimap,
 } from '../game/gameLogic';
 import {
+  NPC_IDS,
+  REGION_IDS,
+  WorldStreamingController,
+  getEffectiveDreadForRenderer,
+  type GlobalWorldState,
+  type StreamingDiagnostics,
+} from '../world';
+import {
   getInteriorArithmetic,
   InteriorSpecialActionId,
   isThirdHouseOnMinimap,
@@ -329,6 +337,8 @@ export interface ExternalSceneState {
 
 export interface SceneExternalBridge {
   setGameState: (sim: GameSimulationState, screen: GameScreenState) => void;
+  setWorldState: (world: GlobalWorldState) => void;
+  getStreamingDiagnostics: () => StreamingDiagnostics;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   setKeyBindings: (bindings: KeyBindings) => void;
   setPattern: (pattern: HudPatternId) => void;
@@ -568,6 +578,32 @@ export function mountSilentFarmScene(
   const scene = new THREE.Scene();
   const outdoorRoot = new THREE.Group();
   scene.add(outdoorRoot);
+  let activeWorldState: GlobalWorldState | null = null;
+  const worldStreaming = new WorldStreamingController();
+  worldStreaming.adoptMountedRegion({
+    regionId: 'R01_QUIET_MEADOW',
+    rootGroup: outdoorRoot,
+    activeNpcIds: ['mila', 'pukhlya', 'watcher', 'seventh_hen'],
+    captureRuntimeSnapshot: () => ({ day: simState.day, dread: cachedDreadBase }),
+  });
+  const globalWin = window as unknown as {
+    __SILENT_FARM_WORLD__?: () => Record<string, unknown>;
+  };
+  globalWin.__SILENT_FARM_WORLD__ = () => ({
+    activeRegion: activeWorldState?.currentRegion ?? worldStreaming.getActiveRegionId(),
+    registeredRegions: REGION_IDS.length,
+    registeredNpcs: NPC_IDS.length,
+    season: activeWorldState?.time.season ?? 'autumn',
+    rootMemoryPhase: activeWorldState?.rootMemory.phase ?? 'phase_0_sleep',
+    driftLevel: activeWorldState?.rootMemory.driftLevel ?? cachedDreadBase,
+    streaming: worldStreaming.getDiagnostics(),
+    rendererInfo: {
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+    },
+  });
   const skyColor = new THREE.Color(0xb8d4e3);
   scene.background = skyColor.clone();
   scene.fog = new THREE.FogExp2(0xb8d4e3, 0.0085);
@@ -6396,7 +6432,7 @@ export function mountSilentFarmScene(
         timer.update();
         frameId = isSoftwareGl ? window.setTimeout(tick, 0) : requestAnimationFrame(tick);
       }
-      cachedDreadBase = computeDread(sim);
+      cachedDreadBase = getEffectiveDreadForRenderer(sim, activeWorldState?.rootMemory);
       cachedMilestone = computeMilestoneChoreography(sim);
       cachedGuidancePlan = computeGuidancePlan(sim);
       syncCampaignVisuals();
@@ -6644,8 +6680,19 @@ export function mountSilentFarmScene(
     setSpeakingNpc(speaker) {
       speakingNpcId = speaker;
     },
+    setWorldState(world) {
+      activeWorldState = world;
+      cachedDreadBase = getEffectiveDreadForRenderer(simState, world.rootMemory);
+    },
+    getStreamingDiagnostics() {
+      return worldStreaming.getDiagnostics();
+    },
     dispose() {
       disposed = true;
+      worldStreaming.cancelPendingLoad();
+      if (globalWin.__SILENT_FARM_WORLD__) {
+        delete globalWin.__SILENT_FARM_WORLD__;
+      }
       if (isSoftwareGl) {
         window.clearTimeout(frameId);
         if (activeSyncFence) {

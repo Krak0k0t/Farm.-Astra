@@ -1,0 +1,142 @@
+import type { ArtifactId, GameSimulationState, SaveProgress } from '../game/types';
+import { SaveManager, type StorageLike, type SlotLoadResult } from '../save/saveManager';
+import type { SaveSlotId, SaveSlotSummary } from '../save/saveSchema';
+import {
+  advanceWorldClock,
+  createInitialGlobalWorldState,
+  recordWorldDecision,
+  syncWorldStateFromLegacySim,
+} from './globalWorldState';
+import { syncAllNpcSchedules } from './npcRegistry';
+import { applyRelationshipChange } from './relationshipEngine';
+import { completeWorldEvent, refreshAvailableEvents, startWorldEvent } from './eventEngine';
+import type {
+  GlobalWorldState,
+  RegionId,
+  RelationshipChangeEvent,
+  WorldConsequenceId,
+  WorldDecisionId,
+  WorldEventId,
+} from './types';
+
+export * from './types';
+export * from './worldRegistry';
+export * from './seasonEngine';
+export * from './rootMemoryEngine';
+export * from './globalWorldState';
+export * from './npcRegistry';
+export * from './relationshipEngine';
+export * from './eventEngine';
+export * from './worldStreaming';
+
+/**
+ * High-level runtime coordinator integrating GlobalWorldState, SaveManager v2,
+ * NPC schedules, 5-axis relationships, Root Memory, seasons, and Events with the live game.
+ */
+export class WorldRuntimeSession {
+  private readonly saveManager: SaveManager;
+  private activeSlotId: SaveSlotId;
+  private world: GlobalWorldState;
+
+  constructor(storage?: StorageLike, initialSlotId: SaveSlotId = 'slot_1') {
+    this.saveManager = new SaveManager(storage);
+    const meta = this.saveManager.loadMeta();
+    this.activeSlotId = meta.data.activeSlotId ?? initialSlotId;
+    const loadedSlot = this.saveManager.loadSlot(this.activeSlotId);
+    this.world = loadedSlot.data
+      ? syncAllNpcSchedules(loadedSlot.data.world)
+      : syncAllNpcSchedules(createInitialGlobalWorldState());
+  }
+
+  getWorldState(): GlobalWorldState {
+    return this.world;
+  }
+
+  getActiveSlotId(): SaveSlotId {
+    return this.activeSlotId;
+  }
+
+  getSaveManager(): SaveManager {
+    return this.saveManager;
+  }
+
+  syncFromLegacySim(sim: GameSimulationState): GlobalWorldState {
+    let next = syncWorldStateFromLegacySim(this.world, sim);
+    next = syncAllNpcSchedules(next);
+    next = refreshAvailableEvents(next, sim.unlockedArtifacts);
+    this.world = next;
+    return this.world;
+  }
+
+  advanceTime(deltaMinutes: number, legacySim?: GameSimulationState | null): GlobalWorldState {
+    let next = advanceWorldClock(this.world, deltaMinutes, legacySim);
+    next = syncAllNpcSchedules(next);
+    next = refreshAvailableEvents(next, legacySim?.unlockedArtifacts ?? []);
+    this.world = next;
+    return this.world;
+  }
+
+  applyDecision(
+    decisionId: WorldDecisionId,
+    choiceValue: string,
+    consequences: readonly WorldConsequenceId[] = [],
+    regionMod?: { regionId: RegionId; modificationId: string },
+    legacySim?: GameSimulationState | null
+  ): GlobalWorldState {
+    this.world = recordWorldDecision(
+      this.world,
+      decisionId,
+      choiceValue,
+      consequences,
+      regionMod,
+      legacySim
+    );
+    this.world = refreshAvailableEvents(this.world, legacySim?.unlockedArtifacts ?? []);
+    return this.world;
+  }
+
+  changeRelationship(event: RelationshipChangeEvent, artifacts: readonly ArtifactId[] = []): GlobalWorldState {
+    const res = applyRelationshipChange(this.world, event);
+    this.world = refreshAvailableEvents(res.world, artifacts);
+    return this.world;
+  }
+
+  triggerAndCompleteEvent(eventId: WorldEventId, artifacts: readonly ArtifactId[] = []): GlobalWorldState {
+    let next = startWorldEvent(this.world, eventId);
+    next = completeWorldEvent(next, eventId);
+    next = refreshAvailableEvents(next, artifacts);
+    this.world = next;
+    return this.world;
+  }
+
+  replaceWorldState(nextWorld: GlobalWorldState): void {
+    this.world = nextWorld;
+  }
+
+  saveCurrentSlot(legacyRun: GameSimulationState, label?: string): boolean {
+    const synced = this.syncFromLegacySim(legacyRun);
+    return this.saveManager.saveSlot(this.activeSlotId, synced, legacyRun, label).ok;
+  }
+
+  saveMetaProgress(progress: SaveProgress): boolean {
+    const meta = this.saveManager.loadMeta();
+    return this.saveManager.saveMeta({
+      ...meta.data,
+      activeSlotId: this.activeSlotId,
+      progress,
+    }).ok;
+  }
+
+  switchSlot(slotId: SaveSlotId): SlotLoadResult {
+    this.activeSlotId = slotId;
+    const loaded = this.saveManager.loadSlot(slotId);
+    this.world = loaded.data
+      ? syncAllNpcSchedules(loaded.data.world)
+      : syncAllNpcSchedules(createInitialGlobalWorldState());
+    return loaded;
+  }
+
+  listSlots(): Array<{ slotId: SaveSlotId; summary: SaveSlotSummary | null }> {
+    return this.saveManager.listSlots().map((s) => ({ slotId: s.slotId, summary: s.summary }));
+  }
+}

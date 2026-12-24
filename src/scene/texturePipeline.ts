@@ -118,6 +118,7 @@ export class ProceduralTextureCache {
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       const tex = generated[k];
+      tex.userData = { ...(tex.userData ?? {}), sharedResource: true };
       this.entries.set(String(k), {
         bitmap: null,
         colorSpace: tex.colorSpace,
