@@ -30,7 +30,14 @@ export function mergeStaticGroupByMaterial(
     }
 
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || Array.isArray(mesh.material) || !mesh.geometry) {
+    if (
+      !mesh.isMesh ||
+      (mesh as THREE.InstancedMesh).isInstancedMesh ||
+      (mesh as THREE.SkinnedMesh).isSkinnedMesh ||
+      (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length > 0) ||
+      Array.isArray(mesh.material) ||
+      !mesh.geometry
+    ) {
       return;
     }
 
@@ -42,8 +49,11 @@ export function mergeStaticGroupByMaterial(
       const count = geo.getAttribute('position').count;
       geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     }
-    if (geo.getAttribute('tangent')) {
-      geo.deleteAttribute('tangent');
+    // Keep a consistent attribute schema across merged meshes so mergeGeometries succeeds cleanly
+    for (const attrName of Object.keys(geo.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'color') {
+        geo.deleteAttribute(attrName);
+      }
     }
 
     relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
@@ -72,6 +82,19 @@ export function mergeStaticGroupByMaterial(
     if (bucket.geos.length < 2) {
       for (let i = 0; i < bucket.geos.length; i++) bucket.geos[i].dispose();
       continue;
+    }
+    // Harmonize optional vertex color attribute across all geometries in the bucket
+    const hasAnyColor = bucket.geos.some((g) => Boolean(g.getAttribute('color')));
+    if (hasAnyColor) {
+      for (let i = 0; i < bucket.geos.length; i++) {
+        const g = bucket.geos[i];
+        if (!g.getAttribute('color')) {
+          const cnt = g.getAttribute('position').count;
+          const arr = new Float32Array(cnt * 3);
+          arr.fill(1);
+          g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+        }
+      }
     }
     const merged = mergeGeometries(bucket.geos, false);
     for (let i = 0; i < bucket.geos.length; i++) bucket.geos[i].dispose();
@@ -105,6 +128,60 @@ export function mergeStaticGroupByMaterial(
   }
   for (let i = 0; i < mergedMeshes.length; i++) {
     root.add(mergedMeshes[i]);
+  }
+
+  return root;
+}
+
+/**
+ * Bone-safe hierarchical static mesh merger for articulated character/animal rigs.
+ * Collects every Object3D referenced on the rig object (pivots, morph meshes, visibility toggles)
+ * and merges static sub-meshes by shared material INSIDE each individual bone/group while
+ * excluding all child bones/pivots so every animation, cloth solver, and toggle works identically.
+ */
+export function mergeRigHierarchyByMaterial(
+  rig: object,
+  root: THREE.Group,
+  extraExclude: Iterable<THREE.Object3D> = []
+): THREE.Group {
+  const animated = new Set<THREE.Object3D>(extraExclude);
+  const visited = new Set<unknown>();
+
+  const collect = (val: unknown) => {
+    if (!val || typeof val !== 'object' || visited.has(val)) return;
+    visited.add(val);
+    if ((val as THREE.Object3D).isObject3D) {
+      animated.add(val as THREE.Object3D);
+      return;
+    }
+    if (Array.isArray(val)) {
+      for (let i = 0; i < val.length; i++) collect(val[i]);
+      return;
+    }
+    // Only recurse into plain record containers (e.g. FoxLegRig)
+    const proto = Object.getPrototypeOf(val);
+    if (proto === Object.prototype || proto === null) {
+      for (const v of Object.values(val as Record<string, unknown>)) collect(v);
+    }
+  };
+  collect(rig);
+
+  // Merge inside every Group bone (plus root), excluding all other animated objects
+  const groupsToMerge: THREE.Group[] = [];
+  if (root.isGroup) groupsToMerge.push(root);
+  for (const obj of animated) {
+    if (obj !== root && (obj as THREE.Group).isGroup) {
+      groupsToMerge.push(obj as THREE.Group);
+    }
+  }
+
+  for (let i = 0; i < groupsToMerge.length; i++) {
+    const grp = groupsToMerge[i];
+    const exclude = new Set<THREE.Object3D>();
+    for (const a of animated) {
+      if (a !== grp) exclude.add(a);
+    }
+    mergeStaticGroupByMaterial(grp, exclude);
   }
 
   return root;

@@ -17,6 +17,7 @@ import {
   type FoxRig,
   stepFoxAgent,
 } from './foxRig';
+import { mergeRigHierarchyByMaterial } from './geometryUtils';
 
 export function applyScans(tex:ProceduralTextureSet,aniso:number){
   const loader=new T.TextureLoader();
@@ -77,9 +78,13 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
   stone.count=rockCount;group.add(stone,field);
   const wing=new T.BufferGeometry();wing.setAttribute('position',new T.Float32BufferAttribute([0,0,.12,.26,.08,.09,.54,.02,-.16,0,0,.12,.54,.02,-.16,0,0,-.105,0,0,.24,.085,0,-.22,0,0,-.18],3));
   const feathers=new T.MeshBasicMaterial({color:0x171d21,side:T.DoubleSide});
-  const flock=Array.from({length:18},()=>{
-    const bird=new T.Group(),left=new T.Mesh(wing,feathers),right=left.clone();right.scale.x=-1;bird.add(left,right);group.add(bird);return {bird,left,right};
-  });
+  const FLOCK_COUNT = 18;
+  const flockInst = new T.InstancedMesh(wing, feathers, FLOCK_COUNT * 2);
+  flockInst.frustumCulled = false;
+  group.add(flockInst);
+  const birdDummy = new T.Object3D();
+  const wingDummy = new T.Object3D();
+  birdDummy.add(wingDummy);
   type LivingFox = { rig: FoxRig; agent: FoxAgentState; pose: FoxPose };
   const foxTerritories: ReadonlyArray<[number, number, number, number]> = [
     [-7.5, 11.5, 6.5, 11],
@@ -89,6 +94,7 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
   ];
   const foxes: LivingFox[] = foxTerritories.map(([fx, fz, radius, fSeed]) => {
     const rig = createCinematicFoxModel(false);
+    mergeRigHierarchyByMaterial(rig, rig.group);
     const agent = createFoxAgent(fx, fz, radius, fSeed);
     rig.group.position.set(agent.x, height(agent.x, agent.z), agent.z);
     rig.group.rotation.y = agent.yaw;
@@ -136,15 +142,25 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
         }
       }
 
-      flock.forEach(({ bird, left, right }, i) => {
+      for (let i = 0; i < FLOCK_COUNT; i++) {
         const a = t * 0.17 + i * 0.042 + (i > 9 ? 3 : 0);
         const r = 19 + Math.sin(i * 31) * 3;
-        bird.position.set(Math.cos(a) * r, 7 + Math.sin(i * 2.2) + Math.sin(a * 4) * 1.4, Math.sin(a) * r - 8);
-        bird.rotation.y = -a;
-        bird.rotation.z = 0.23;
-        left.rotation.z = Math.sin(t * 8 + i) * (0.38 + 0.34 * Math.sin(t + i));
-        right.rotation.z = -left.rotation.z;
-      });
+        birdDummy.position.set(Math.cos(a) * r, 7 + Math.sin(i * 2.2) + Math.sin(a * 4) * 1.4, Math.sin(a) * r - 8);
+        birdDummy.rotation.set(0, -a, 0.23);
+        birdDummy.updateMatrix();
+        const flap = Math.sin(t * 8 + i) * (0.38 + 0.34 * Math.sin(t + i));
+        wingDummy.scale.set(1, 1, 1);
+        wingDummy.rotation.set(0, 0, flap);
+        wingDummy.updateMatrix();
+        wingDummy.matrixWorld.multiplyMatrices(birdDummy.matrix, wingDummy.matrix);
+        flockInst.setMatrixAt(i * 2, wingDummy.matrixWorld);
+        wingDummy.scale.set(-1, 1, 1);
+        wingDummy.rotation.set(0, 0, -flap);
+        wingDummy.updateMatrix();
+        wingDummy.matrixWorld.multiplyMatrices(birdDummy.matrix, wingDummy.matrix);
+        flockInst.setMatrixAt(i * 2 + 1, wingDummy.matrixWorld);
+      }
+      flockInst.instanceMatrix.needsUpdate = true;
 
       for (let fi = 0; fi < foxes.length; fi++) {
         const f = foxes[fi];

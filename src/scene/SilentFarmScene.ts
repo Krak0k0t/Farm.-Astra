@@ -140,7 +140,7 @@ import {
   createYardWateringCanProp,
   GuidanceWorldTarget,
 } from './guidanceVisuals';
-import { mergeStaticGroupByMaterial } from './geometryUtils';
+import { mergeRigHierarchyByMaterial, mergeStaticGroupByMaterial } from './geometryUtils';
 
 // Scratch objects outside render loop (Zero-GC)
 const _v1 = new THREE.Vector3();
@@ -925,6 +925,62 @@ export function mountSilentFarmScene(
       controls.update();
     },
     interactCurrent: () => triggerNearestInteractInternal(),
+    profileDrawCalls: () => {
+      const byTop: Record<string, { meshes: number; shadowCasters: number; instanced: number; hidden: number }> = {};
+      const byMatType: Record<string, number> = {};
+      const walk = (rootObj: THREE.Object3D, label: string) => {
+        const stat = (byTop[label] ??= { meshes: 0, shadowCasters: 0, instanced: 0, hidden: 0 });
+        rootObj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          let vis = true;
+          for (let p: THREE.Object3D | null = m; p; p = p.parent) {
+            if (!p.visible) {
+              vis = false;
+              break;
+            }
+          }
+          if (!vis) {
+            stat.hidden++;
+            return;
+          }
+          stat.meshes++;
+          if (m.castShadow) stat.shadowCasters++;
+          if ((m as THREE.InstancedMesh).isInstancedMesh) stat.instanced++;
+          const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+          if (mat) {
+            const key =
+              mat.type +
+              ((mat as THREE.MeshPhysicalMaterial).transmission > 0 ? ':transmission' : '');
+            byMatType[key] = (byMatType[key] ?? 0) + 1;
+          }
+        });
+      };
+      scene.children.forEach((child, idx) => {
+        if (child === outdoorRoot) {
+          outdoorRoot.children.forEach((oc, oidx) => {
+            walk(oc, `outdoor[${oidx}]:${oc.name || oc.type}`);
+          });
+        } else {
+          walk(child, `scene[${idx}]:${child.name || child.type}`);
+        }
+      });
+      const top = Object.entries(byTop)
+        .filter(([, s]) => s.meshes > 0)
+        .sort((a, b) => b[1].meshes + b[1].shadowCasters - (a[1].meshes + a[1].shadowCasters))
+        .slice(0, 25);
+      return {
+        rendererInfo: {
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+        },
+        shadowMapEnabled: renderer.shadowMap.enabled,
+        byMatType,
+        topContributors: top,
+      };
+    },
   };
   const skyColor = new THREE.Color(0xb8d4e3);
   scene.background = skyColor.clone();
@@ -1280,7 +1336,7 @@ export function mountSilentFarmScene(
   canopyGeoLo.translate(0, 3.3, 0);
 
   interface DirectionalShadowCaster {
-    mesh: THREE.Mesh;
+    instanceIdx: number;
     sourceGroup: THREE.Object3D;
     baseWidth: number;
     baseLength: number;
@@ -1292,6 +1348,7 @@ export function mountSilentFarmScene(
     lastOx: number;
     lastOz: number;
     lastLenMul: number;
+    lastRotY: number;
   }
   const shadowCasters: DirectionalShadowCaster[] = [];
   const dirShadowGeo = new THREE.PlaneGeometry(1, 1);
@@ -1304,6 +1361,16 @@ export function mountSilentFarmScene(
     opacity: 0.48,
     depthWrite: false,
   });
+  const MAX_DIR_SHADOWS = 160;
+  const dirShadowInst = new THREE.InstancedMesh(dirShadowGeo, dirShadowMat, MAX_DIR_SHADOWS);
+  dirShadowInst.count = 0;
+  dirShadowInst.frustumCulled = false;
+  outdoorRoot.add(dirShadowInst);
+  const _dsPos = new THREE.Vector3();
+  const _dsQuat = new THREE.Quaternion();
+  const _dsScale = new THREE.Vector3();
+  const _dsMat = new THREE.Matrix4();
+  const _dsUp = new THREE.Vector3(0, 1, 0);
   const registerShadowCaster = (
     sourceGroup: THREE.Object3D,
     baseWidth: number,
@@ -1311,16 +1378,21 @@ export function mountSilentFarmScene(
     isTree = false,
     isPlayer = false
   ) => {
-    const mesh = new THREE.Mesh(dirShadowGeo, dirShadowMat);
+    const instanceIdx = shadowCasters.length;
+    if (instanceIdx >= MAX_DIR_SHADOWS) return;
     const ox = sourceGroup.position.x;
     const oz = sourceGroup.position.z;
     const baseGroundY = getMeadowTerrainHeight(ox, oz);
-    mesh.position.set(ox, baseGroundY + 0.015, oz);
-    mesh.rotation.y = Math.atan2(-0.7, -0.7);
-    mesh.scale.set(baseWidth, 1, baseLength);
-    outdoorRoot.add(mesh);
+    const rotY = Math.atan2(-0.7, -0.7);
+    _dsPos.set(ox, baseGroundY + 0.015, oz);
+    _dsQuat.setFromAxisAngle(_dsUp, rotY);
+    _dsScale.set(baseWidth, 1, baseLength);
+    _dsMat.compose(_dsPos, _dsQuat, _dsScale);
+    dirShadowInst.setMatrixAt(instanceIdx, _dsMat);
+    dirShadowInst.count = instanceIdx + 1;
+    dirShadowInst.instanceMatrix.needsUpdate = true;
     shadowCasters.push({
-      mesh,
+      instanceIdx,
       sourceGroup,
       baseWidth,
       baseLength,
@@ -1332,6 +1404,7 @@ export function mountSilentFarmScene(
       lastOx: ox,
       lastOz: oz,
       lastLenMul: -1,
+      lastRotY: rotY,
     });
   };
 
@@ -2465,7 +2538,6 @@ export function mountSilentFarmScene(
     metalness: 0.05,
     clearcoat: 0.65,
     clearcoatRoughness: 0.16,
-    transmission: 0.38,
     transparent: true,
     opacity: 0.84,
   });
@@ -2494,7 +2566,6 @@ export function mountSilentFarmScene(
     metalness: 0.04,
     clearcoat: 0.92,
     clearcoatRoughness: 0.1,
-    transmission: 0.45,
     transparent: true,
     opacity: 0.88,
   });
@@ -3016,6 +3087,23 @@ export function mountSilentFarmScene(
   );
   mergeStaticGroupByMaterial(watchRidgeRig.group, new Set<THREE.Object3D>([watchRidgeRig.gnomonShadow]));
   mergeStaticGroupByMaterial(orchardGroup);
+  mergeStaticGroupByMaterial(coopFeeder);
+  mergeStaticGroupByMaterial(yardWateringCan);
+  mergeRigHierarchyByMaterial(meadowBus, meadowBus.group);
+  for (let pi = 0; pi < plotRigs.length; pi++) {
+    mergeStaticGroupByMaterial(
+      plotRigs[pi].group,
+      new Set<THREE.Object3D>([plotRigs[pi].cropGroup, plotRigs[pi].soilMesh])
+    );
+  }
+
+  // Batch static sub-meshes inside each bone of articulated R01 character & chicken rigs
+  mergeRigHierarchyByMaterial(garr, garr.group);
+  mergeRigHierarchyByMaterial(mila, mila.group);
+  mergeRigHierarchyByMaterial(pukhlya, pukhlya.group);
+  for (let ci = 0; ci < chickens.length; ci++) {
+    mergeRigHierarchyByMaterial(chickens[ci], chickens[ci].group);
+  }
 
   freezeStaticExcept(windmillRig.group, new Set<THREE.Object3D>([windmillRig.bladesPivot]));
   freezeStaticExcept(
@@ -4238,15 +4326,17 @@ export function mountSilentFarmScene(
       const shadowLengthScale = shadowCfg.shadowLength / 20;
       dirShadowMat.opacity = 0.42 + dread * 0.22;
 
+      let anyShadowDirty = false;
       for (let i = 0; i < shadowCasters.length; i++) {
         const sc = shadowCasters[i];
         const ox = sc.sourceGroup.position.x;
         const oz = sc.sourceGroup.position.z;
+        let dirty = false;
         if (ox !== sc.lastOx || oz !== sc.lastOz) {
           sc.groundY = getMeadowTerrainHeight(ox, oz);
           sc.lastOx = ox;
           sc.lastOz = oz;
-          sc.mesh.position.set(ox, sc.groundY + 0.015, oz);
+          dirty = true;
         }
         let targetDirX = sunAwayX;
         let targetDirZ = sunAwayZ;
@@ -4261,19 +4351,32 @@ export function mountSilentFarmScene(
           const dampRate = 1 - Math.exp(-8 * dt);
           sc.curDirX = THREE.MathUtils.lerp(sc.curDirX, targetDirX, dampRate);
           sc.curDirZ = THREE.MathUtils.lerp(sc.curDirZ, targetDirZ, dampRate);
-          sc.mesh.rotation.y = Math.atan2(sc.curDirX, sc.curDirZ);
+          sc.lastRotY = Math.atan2(sc.curDirX, sc.curDirZ);
+          dirty = true;
         } else if (sc.curDirX !== targetDirX || sc.curDirZ !== targetDirZ) {
           sc.curDirX = targetDirX;
           sc.curDirZ = targetDirZ;
-          sc.mesh.rotation.y = Math.atan2(sc.curDirX, sc.curDirZ);
+          sc.lastRotY = Math.atan2(sc.curDirX, sc.curDirZ);
+          dirty = true;
         }
         const lenMul = sc.isTree
           ? shadowLengthScale * shadowCfg.treeShadowMultiplier
           : shadowLengthScale;
         if (Math.abs(lenMul - sc.lastLenMul) > 1e-5) {
           sc.lastLenMul = lenMul;
-          sc.mesh.scale.set(sc.baseWidth, 1, sc.baseLength * lenMul);
+          dirty = true;
         }
+        if (dirty) {
+          _dsPos.set(sc.lastOx, sc.groundY + 0.015, sc.lastOz);
+          _dsQuat.setFromAxisAngle(_dsUp, sc.lastRotY);
+          _dsScale.set(sc.baseWidth, 1, sc.baseLength * sc.lastLenMul);
+          _dsMat.compose(_dsPos, _dsQuat, _dsScale);
+          dirShadowInst.setMatrixAt(sc.instanceIdx, _dsMat);
+          anyShadowDirty = true;
+        }
+      }
+      if (anyShadowDirty) {
+        dirShadowInst.instanceMatrix.needsUpdate = true;
       }
 
       // Day 12 Morning Micro-Signal #3: thin chimney counter-shadow that "thinks" and tucks back
