@@ -922,6 +922,7 @@ export function mountSilentFarmScene(
   globalWin.__SILENT_FARM_DEBUG__ = {
     transitionThroughGate: transitionThroughGateInternal,
     enterRegion: enterRegionInternal,
+    getWorldState: () => activeWorldState,
     teleportTo: (x: number, z: number, yaw = 0) => applyRegionEntryTransform(x, z, yaw),
     setCameraLook: (cx: number, cy: number, cz: number, tx: number, ty: number, tz: number) => {
       camera.position.set(cx, cy, cz);

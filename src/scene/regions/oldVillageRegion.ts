@@ -314,43 +314,83 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     }
   }
 
-  // 4. Market Square centerpiece (-180, 10): Striped stalls, stone village well, lantern arch
+  // 4. Market Square centerpiece (-180, 10): Procedural Timber Market Stalls, Stone Well & Props
   const marketY = getOldVillageTerrainHeight(-180, 10);
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6c4c30, roughness: 0.9 });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a7974, roughness: 0.94 });
+  const pbr = getProceduralMaterialPack();
+  const woodMat = pbr.darkTimber;
+  const stoneMat = pbr.carvedStone;
   const stallOffsets = [
     { x: -172, z: 4, yaw: -0.45, clothHex: 0xb64b3a },
     { x: -188, z: 16, yaw: 0.35, clothHex: 0x3b628c },
     { x: -170, z: 19, yaw: -2.4, clothHex: 0xc28a38 },
   ];
-  for (const st of stallOffsets) {
+  for (let si = 0; si < stallOffsets.length; si++) {
+    const st = stallOffsets[si];
     const sy = getOldVillageTerrainHeight(st.x, st.z);
     const stall = new THREE.Group();
     stall.position.set(st.x, sy, st.z);
     stall.rotation.y = st.yaw;
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 1.4), woodMat);
-    counter.position.y = 0.5;
-    counter.castShadow = true;
-    stall.add(counter);
-    const canopy = new THREE.Mesh(
-      new THREE.BoxGeometry(3.7, 0.14, 1.9),
-      new THREE.MeshStandardMaterial({ color: st.clothHex, roughness: 0.85 })
-    );
-    canopy.position.set(0, 2.55, 0);
-    canopy.rotation.x = 0.18;
-    canopy.castShadow = true;
-    stall.add(canopy);
-    for (const px of [-1.55, 1.55]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.6, 6), woodMat);
-      p.position.set(px, 1.3, 0.62);
-      stall.add(p);
+    // Layered counter top + front timber apron + side boards
+    const counterTop = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.14, 1.55), pbr.timber);
+    counterTop.position.y = 0.96;
+    counterTop.castShadow = true;
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(3.32, 0.88, 1.32), woodMat);
+    apron.position.y = 0.45;
+    apron.castShadow = true;
+    const baseboard = new THREE.Mesh(new THREE.BoxGeometry(3.46, 0.16, 1.44), stoneMat);
+    baseboard.position.y = 0.08;
+    stall.add(counterTop, apron, baseboard);
+    // 4 Corner posts + top eaves rail + ridge beam + striped awning panels
+    for (const px of [-1.58, 1.58]) {
+      for (const pz of [-0.6, 0.6]) {
+        const postH = pz > 0 ? 2.65 : 2.38;
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, postH, 8), woodMat);
+        p.position.set(px, postH * 0.5, pz);
+        p.castShadow = true;
+        stall.add(p);
+      }
     }
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.1, 0.12), woodMat);
+    ridge.position.set(0, 2.66, 0.6);
+    stall.add(ridge);
+    const clothPrimary = new THREE.MeshStandardMaterial({ color: st.clothHex, roughness: 0.88 });
+    const clothCream = new THREE.MeshStandardMaterial({ color: 0xebd9b8, roughness: 0.9 });
+    for (let stripe = 0; stripe < 5; stripe++) {
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.72, 0.08, 1.95),
+        stripe % 2 === 0 ? clothPrimary : clothCream
+      );
+      panel.position.set(-1.44 + stripe * 0.72, 2.52, 0.02);
+      panel.rotation.x = 0.19;
+      panel.castShadow = true;
+      stall.add(panel);
+    }
+    // Wares on counter: wooden crate, warm loaf & 2 kaolin jars
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.48), pbr.timber);
+    crate.position.set(-0.95, 1.19, 0.05);
+    const loaf = new THREE.Mesh(createFbmRockGeometry(0.24, 2, 2410 + si, [1.25, 0.55, 0.9]), pbr.timber);
+    loaf.position.set(0.15, 1.14, 0.12);
+    const jarGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.12, 0.03),
+        new THREE.Vector2(0.14, 0.18),
+        new THREE.Vector2(0.08, 0.28),
+        new THREE.Vector2(0.1, 0.33),
+      ],
+      10
+    );
+    for (let j = 0; j < 2; j++) {
+      const jar = new THREE.Mesh(jarGeo, pbr.kaolinCeramic);
+      jar.position.set(0.85 + j * 0.32, 1.03, -0.05 + j * 0.14);
+      stall.add(jar);
+    }
+    stall.add(crate, loaf);
     rootGroup.add(stall);
     collidersCircle.push({ x: st.x, z: st.z, r: 1.9 });
   }
 
   // Market Well (-180, 10) — Strict 3-Tier Procedural Stone Well, Warm Loaf & Square Tea Table (Slice C Hub!)
-  const pbr = getProceduralMaterialPack();
   const wellRig = createProceduralMarketWell();
   wellRig.group.position.set(-180, marketY, 10);
   rootGroup.add(wellRig.group);
@@ -702,10 +742,10 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
       eventId: 'evt_village_sunday_market',
       labelRu: 'Доска объявлений Воскресного рынка',
       labelEn: 'Sunday Market Notice Board',
-      x: -178,
-      y: getOldVillageTerrainHeight(-178, 12),
-      z: 12,
-      radius: 3.6,
+      x: -173,
+      y: getOldVillageTerrainHeight(-173, 15.5),
+      z: 15.5,
+      radius: 3.2,
       inspectRu: [
         'Объявления Бережков: «Вера меняет мёд и ягоды на караваи», «Тихону нужен сухой кедр из Бора», «Степан едет за перевал во вторник и субботу».',
         'Внизу мелом дописано рукой Зои: «Не бойтесь тропы на север — лисы нынче спокойны».',
@@ -855,9 +895,9 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
       // REAL EXECUTED AUTONOMOUS NPC SCHEDULES + Live Slice C Gathering Choreography around Market Well!
       const activeSpeakerIdx = Math.floor(elapsed / 3.4) % 3;
       const gatheringCoords: Partial<Record<string, [number, number, number]>> = {
-        vera_sinitsyna: [-182.2, 11.4, 0],
-        ignat_gromov: [-177.8, 11.6, 1],
-        marfa_kovalchuk: [-180.2, 13.0, 2],
+        vera_sinitsyna: [-182.8, 11.6, 0],
+        ignat_gromov: [-177.2, 11.6, 1],
+        marfa_kovalchuk: [-180.0, 13.1, 2],
       };
 
       for (let i = 0; i < actors.length; i++) {

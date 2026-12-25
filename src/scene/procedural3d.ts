@@ -1706,6 +1706,54 @@ export function createProceduralForgeStation(): THREE.Group {
   bronzeCore.position.set(0.2, 0.06, 2.2);
   g.add(trough, hearthRock, coals, moldLip, bronzeCore);
 
+  // Forging tongs (TubeGeometry), brass rivet, quench water, iron tool rack bar, hanging clapper & bellows nozzle
+  const tongsL = new THREE.Mesh(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.34, 0.04, 0.46),
+        new THREE.Vector3(-0.3, 0.42, 0.36),
+        new THREE.Vector3(-0.26, 0.68, 0.28),
+      ]),
+      8,
+      0.015,
+      6,
+      false
+    ),
+    mat.forgedIron
+  );
+  const tongsR = new THREE.Mesh(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.24, 0.04, 0.48),
+        new THREE.Vector3(-0.28, 0.42, 0.36),
+        new THREE.Vector3(-0.32, 0.68, 0.28),
+      ]),
+      8,
+      0.015,
+      6,
+      false
+    ),
+    mat.forgedIron
+  );
+  const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8), mat.brushedBrass);
+  rivet.rotation.x = Math.PI / 2;
+  rivet.position.set(-0.29, 0.42, 0.36);
+
+  const quenchWater = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.04, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x264857, roughness: 0.14, metalness: 0.25 })
+  );
+  quenchWater.position.set(-1.35, 0.56, -0.4);
+
+  const toolRack = new THREE.Mesh(makeBeveledPlankGeo(0.56, 0.04, 0.04, 0.008), mat.forgedIron);
+  toolRack.position.set(0.08, 0.48, 0.48);
+  const bronzeClapper = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, 0.36, 10), mat.brushedBrass);
+  bronzeClapper.position.set(0.18, 0.28, 0.5);
+  const bellowsNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.58, 10), mat.forgedIron);
+  bellowsNozzle.rotation.z = Math.PI * 0.44;
+  bellowsNozzle.position.set(0.95, 0.72, -0.35);
+  g.add(tongsL, tongsR, rivet, quenchWater, toolRack, bronzeClapper, bellowsNozzle);
+
   return g;
 }
 

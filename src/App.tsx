@@ -1463,6 +1463,7 @@ export default function App() {
       const ru = isRussianFamily(appStateRef.current.language);
       // Clear any stale living-moment popup or fishing line from the previous region!
       setActiveLivingMoment(null);
+      setActiveDialogue(null);
       if (fishingTimerRef.current !== null) {
         window.clearTimeout(fishingTimerRef.current);
         fishingTimerRef.current = null;
@@ -2862,7 +2863,19 @@ export default function App() {
         />
       )}
 
-      {screenState === 'playing' && currentInterior === null && activeLivingMoment && !activeDialogue && !showDiary && !showWorldMap && (
+      {screenState === 'playing' &&
+        currentInterior === null &&
+        activeLivingMoment &&
+        !livingMomentNote &&
+        !activeDialogue &&
+        !showDiary &&
+        !showEvening &&
+        !showWorldMap &&
+        !showSettings &&
+        !showHearthTable &&
+        !showStoneModal &&
+        !showVillageSquareModal &&
+        fishingPhase === 'idle' && (
         <div
           data-testid="living-moment-card"
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,540px)] rounded-xl border border-amber-300/40 bg-[#141a18]/92 backdrop-blur-sm p-3.5 text-amber-100 shadow-2xl space-y-2"

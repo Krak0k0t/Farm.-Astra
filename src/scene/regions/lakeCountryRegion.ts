@@ -706,8 +706,8 @@ export async function createLakeCountryRegion(
     {
       id: 'col_lake_silence_buoy',
       itemId: 'relic_acoustic_buoy_echo',
-      x: 391,
-      z: -17,
+      x: 385,
+      z: -16,
       labelRu: 'Акустический буёк у Камня Тишины',
       labelEn: 'Acoustic Buoy at the Stone of Silence',
       ru: [
@@ -1005,7 +1005,7 @@ export async function createLakeCountryRegion(
           x: 395,
           y: getLakeCountryTerrainHeight(395, -20),
           z: -20,
-          radius: 4.8,
+          radius: 6.8,
           inspectRu: [
             'Отвесный известняковый останец посреди озера, где штиль отражает малейший шёпот с берегов.',
             'Если приложить ладонь к камню, ощущается ровное тёплое биение со стороны Карстового грота.',

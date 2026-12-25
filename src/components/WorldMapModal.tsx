@@ -35,15 +35,15 @@ const MIN_MAP_H = 340;
 function getDefaultMapLayout(): WorldMapLayout {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-  // Task 14G: Balanced non-intrusive default (~32% of 1280x720) anchored cleanly away from top-left HUD & minimap
-  const width = Math.min(680, Math.max(MIN_MAP_W, Math.round(vw * 0.54)));
-  const height = Math.min(440, Math.max(MIN_MAP_H, Math.round(vh * 0.62)));
+  // Task 14G: Balanced non-intrusive 2-column default (~37.9% of 1280x720) showing all 8 regions + dossier cleanly
+  const width = Math.min(720, Math.max(MIN_MAP_W, Math.round(vw * 0.5625)));
+  const height = Math.min(485, Math.max(MIN_MAP_H, Math.round(vh * 0.674)));
   return {
-    x: Math.max(8, vw - width - 28),
+    x: Math.max(8, vw - width - 24),
     y: Math.max(58, Math.round((vh - height) / 2)),
     width,
     height,
-    opacity: 0.88,
+    opacity: 0.9,
   };
 }
 
@@ -304,7 +304,8 @@ export const WorldMapModal: React.FC<{
           <div className="p-3 sm:p-4 flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(36,54,44,0.65)_0%,rgba(12,18,18,0.92)_100%)] border-b lg:border-b-0 lg:border-r border-amber-300/15">
             <svg
               viewBox="0 0 490 420"
-              className="w-full max-w-[540px] h-auto select-none"
+              preserveAspectRatio="xMidYMid meet"
+              className="w-full max-w-[440px] max-h-[385px] h-auto select-none"
               role="img"
               aria-label={ru ? 'Схема восьми регионов Долины' : 'Map of the eight Valley regions'}
             >
