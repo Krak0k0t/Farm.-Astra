@@ -21,6 +21,8 @@ import {
   WorldStreamingController,
   createInitialGlobalWorldState,
   getEffectiveDreadForRenderer,
+  getLakeDiscoveryState,
+  getRuralLifeState,
   getTransitionPoint,
   type GlobalWorldState,
   type RegionId,
@@ -141,6 +143,7 @@ import {
   GuidanceWorldTarget,
 } from './guidanceVisuals';
 import { createMergedLodProxy, mergeRigHierarchyByMaterial, mergeStaticGroupByMaterial } from './geometryUtils';
+import { createProceduralHearthTable, getProceduralMaterialPack } from './procedural3d';
 
 // Scratch objects outside render loop (Zero-GC)
 const _v1 = new THREE.Vector3();
@@ -394,6 +397,7 @@ export interface SceneExternalBridge {
   triggerNeighborWalkByHint: (speaker: 'mila' | 'pukhlya') => void;
   setVirtualMove: (x: number, z: number) => void;
   setSpeakingNpc: (speaker: ActiveDialogue['speakerId'] | null) => void;
+  setPondBobberState: (mode: 'idle' | 'casting' | 'bite') => void;
   dispose: () => void;
 }
 
@@ -2542,6 +2546,59 @@ export function mountSilentFarmScene(
   pondIceGlow.visible = false;
   pond.group.add(pondIceMesh, pondIceRimMesh, pondIceShardsInst, pondIceGlow);
 
+  // Task 14D (Slice A): 3D Tactile Fishing Bobber (LatheGeometry wood float) + 2 Concentric Ripple Rings on R01 Pond
+  const pbrPack = getProceduralMaterialPack();
+  const pondBobberGroup = new THREE.Group();
+  pondBobberGroup.position.set(-0.65, 0.06, 0.35);
+  pondBobberGroup.visible = false;
+  const bobberPts = [
+    new THREE.Vector2(0.0, -0.14),
+    new THREE.Vector2(0.032, -0.05),
+    new THREE.Vector2(0.062, 0.02),
+    new THREE.Vector2(0.058, 0.08),
+    new THREE.Vector2(0.016, 0.14),
+    new THREE.Vector2(0.012, 0.24),
+    new THREE.Vector2(0.0, 0.25),
+  ];
+  const bobberFloat = new THREE.Mesh(
+    new THREE.LatheGeometry(bobberPts, 14),
+    pbrPack.terracottaShingle
+  );
+  const bobberTip = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.014, 0.09, 8),
+    pbrPack.kaolinCeramic
+  );
+  bobberTip.position.y = 0.21;
+  const bobberRippleMat1 = new THREE.MeshBasicMaterial({
+    color: 0xd9f4ff,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const bobberRippleMat2 = new THREE.MeshBasicMaterial({
+    color: 0xffd78a,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const bobberRipple1 = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.21, 24), bobberRippleMat1);
+  bobberRipple1.rotation.x = -Math.PI / 2;
+  bobberRipple1.position.y = 0.012;
+  const bobberRipple2 = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.34, 24), bobberRippleMat2);
+  bobberRipple2.rotation.x = -Math.PI / 2;
+  bobberRipple2.position.y = 0.015;
+  pondBobberGroup.add(bobberFloat, bobberTip, bobberRipple1, bobberRipple2);
+  pond.group.add(pondBobberGroup);
+  let pondBobberMode: 'idle' | 'casting' | 'bite' = 'idle';
+
+  // Task 14D (Slice A): Handcrafted 3-Tier Homestead Hearth & Herbal Kettle Table beside Aunt Ro's Porch
+  const hearthTableRig = createProceduralHearthTable();
+  hearthTableRig.group.position.set(-3.2, getMeadowTerrainHeight(-3.2, -3.5), -3.5);
+  hearthTableRig.group.rotation.y = 0.26;
+  outdoorRoot.add(hearthTableRig.group);
+
   const lilyPadCount = 14;
   const lilyPadGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.02, 12, 1, false, 0, Math.PI * 1.82);
   const lilyPadMat = new THREE.MeshPhysicalMaterial({
@@ -3194,6 +3251,7 @@ export function mountSilentFarmScene(
   registerInteractable([11.8, 0, -3.25], [1.4, 1.4, 1.2], 'apiary_rack', 'Apiary Comb Stand', 0xd69628);
   registerInteractable([2.3, 0, -2.5], [1.3, 1.8, 1.3], 'mailbox', 'Mailbox', 0xa62f46);
   registerInteractable([1.9, 0.35, -5.1], [1.5, 1.6, 1.5], 'porch_chair', 'Porch Hearth', 0xb36c1e);
+  registerInteractable([-3.2, getMeadowTerrainHeight(-3.2, -3.5), -3.5], [2.2, 1.8, 1.6], 'hearth_table', 'Hearth Table', 0xd99038);
   registerInteractable([0, 0, -5.8], [1.5, 2.2, 1.2], 'hero_house', 'Farmhouse Door', 0xc98b44);
   registerInteractable([-13.5, 0, -2.5], [1.5, 2.0, 1.4], 'mila_house', "Mila's Cottage", 0xb85a76);
   registerInteractable([13.2, 0, -4.6], [1.5, 2.0, 1.4], 'pukhlya_house', "Pukhlya's House", 0xb8762c);
@@ -4199,6 +4257,43 @@ export function mountSilentFarmScene(
     if (activeInteriorId === null) {
       pond.waterMesh.position.y = 0.032 + Math.sin(elapsed * 1.45) * 0.008;
       brookMesh.position.y = -0.18 + Math.sin(elapsed * 1.3 + 0.6) * 0.008;
+
+      // Task 14D (Slice A): Live 3D Hearth Table state, steam animation & Pond Bobber ripple physics
+      const ruralState = getRuralLifeState(activeWorldState);
+      hearthTableRig.teaCupsGroup.visible = ruralState.hearthTeaCount > 0 || ruralState.cozyReturnCompleted;
+      hearthTableRig.honeyBowlGroup.visible = ruralState.honeyBaitCount > 0 || ruralState.coopFedWithHoney;
+      hearthTableRig.amberCandleFlame.scale.setScalar(
+        ruralState.amberLanternCharged ? 1.32 + Math.sin(elapsed * 6.5) * 0.14 : 0.72
+      );
+      hearthTableRig.decorWreath.visible = ruralState.porchDecor === 'lavender_wreath';
+      hearthTableRig.decorChimes.visible = ruralState.porchDecor === 'brass_chimes';
+      hearthTableRig.decorKintsugi.visible = ruralState.porchDecor === 'kintsugi_lantern';
+      if (hearthTableRig.decorChimes.visible) {
+        hearthTableRig.decorChimes.rotation.z = Math.sin(elapsed * 2.4) * 0.06;
+      }
+      for (let sp = 0; sp < hearthTableRig.steamPuffs.length; sp++) {
+        const puff = hearthTableRig.steamPuffs[sp];
+        const phase = (elapsed * 0.45 + sp * 0.25) % 1;
+        puff.position.y = 1.66 + phase * 0.62;
+        puff.position.x = -0.52 + Math.sin(elapsed * 1.5 + sp * 1.4) * 0.08 + (sp % 2) * 0.36;
+        const sc = 0.65 + phase * 0.85;
+        puff.scale.setScalar(sc);
+      }
+
+      pondBobberGroup.visible = pondBobberMode !== 'idle' && activeStreamedRegion === null;
+      if (pondBobberGroup.visible) {
+        const isBite = pondBobberMode === 'bite';
+        bobberFloat.position.y = isBite
+          ? -0.075 + Math.sin(elapsed * 18) * 0.032
+          : Math.sin(elapsed * 3.1) * 0.022;
+        bobberTip.position.y = bobberFloat.position.y + 0.21;
+        const rPhase1 = (elapsed * (isBite ? 1.9 : 0.75)) % 1;
+        const rPhase2 = (rPhase1 + 0.5) % 1;
+        bobberRipple1.scale.setScalar(0.8 + rPhase1 * (isBite ? 4.4 : 2.6));
+        bobberRippleMat1.opacity = (1 - rPhase1) * (isBite ? 0.85 : 0.52);
+        bobberRipple2.scale.setScalar(0.8 + rPhase2 * (isBite ? 4.8 : 2.9));
+        bobberRippleMat2.opacity = (1 - rPhase2) * (isBite ? 0.75 : 0.28);
+      }
     }
 
     // Outer countryside kinetic landmarks (skip updates while indoors or beyond visual horizon)
@@ -7252,9 +7347,16 @@ export function mountSilentFarmScene(
     setSpeakingNpc(speaker) {
       speakingNpcId = speaker;
     },
+    setPondBobberState(mode) {
+      pondBobberMode = mode;
+    },
     setWorldState(world) {
       activeWorldState = world;
       cachedDreadBase = getEffectiveDreadForRenderer(simState, world.rootMemory);
+      const isStillness =
+        world.currentRegion === 'R04_LAKE_COUNTRY' &&
+        getLakeDiscoveryState(world).stillness1700Active;
+      audioEngine.setRegionSoundscape(world.currentRegion, isStillness);
     },
     getStreamingDiagnostics() {
       return worldStreaming.getDiagnostics();

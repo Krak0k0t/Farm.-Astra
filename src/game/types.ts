@@ -250,6 +250,7 @@ export type InteractionTargetKind =
   | 'pukhlya'
   | 'mailbox'
   | 'porch_chair'
+  | 'hearth_table'
   | 'cellar'
   | 'bus_stop'
   | 'greenhouse'

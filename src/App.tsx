@@ -3,10 +3,34 @@ import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   WorldRuntimeSession,
   WORLD_REGISTRY,
+  brewHearthPreparation,
+  getLakeDiscoveryState,
+  inspectPhantomSkiff,
+  noteVillageRevisit,
+  recordTactileFishingCatch,
+  resolveStoneOfSilence,
+  resolveVillageSquareScene,
+  setFolkloreInterpretation,
+  setPorchDecor,
+  strikeMarfaForgeBell,
+  triggerCozyReturnContrast,
+  tuneAcousticBuoy,
+  type AcousticBuoyId,
+  type FolkloreLensId,
   type GlobalWorldState,
+  type HearthPrepId,
+  type PorchDecorId,
   type RegionId,
+  type StoneResolutionId,
   type TransitionPointId,
+  type VillageResolutionPath,
 } from './world';
+import {
+  HearthTableModal,
+  StoneOfSilenceModal,
+  TactileFishingHUD,
+  VillageSquareModal,
+} from './components/VerticalSlicePanels';
 import { buildRegionNpcDialogue } from './world/regionDialogues';
 import { resolveEvidenceForWorldAction } from './world/mysteryEngine';
 import {
@@ -400,6 +424,12 @@ export default function App() {
   const [activeDialogue, setActiveDialogue] = useState<ActiveDialogue | null>(null);
   const [showDiary, setShowDiary] = useState(false);
   const [showEvening, setShowEvening] = useState(false);
+  const [showHearthTable, setShowHearthTable] = useState(false);
+  const [hearthFeedback, setHearthFeedback] = useState<string | null>(null);
+  const [fishingPhase, setFishingPhase] = useState<'idle' | 'casting' | 'bite'>('idle');
+  const fishingTimerRef = useRef<number | null>(null);
+  const [showStoneModal, setShowStoneModal] = useState(false);
+  const [showVillageSquareModal, setShowVillageSquareModal] = useState(false);
   const [activeLivingMoment, setActiveLivingMoment] = useState<LivingValleyMoment | null>(null);
   const [livingMomentNote, setLivingMomentNote] = useState<string | null>(null);
   const [showChapters, setShowChapters] = useState(false);
@@ -1052,63 +1082,31 @@ export default function App() {
           return;
         }
 
-        if (sim.fishedToday) return;
-        const { next, catchKind } = fishInPond(sim);
-        setSim(next);
-        audioEngine.playActionSfx('water');
-        if (catchKind === 'blinking_pond') {
-          setActiveDialogue({
-            speakerId: 'eye',
-            speakerName: ru ? 'Пруд' : 'The Pond',
-            lines: [
-              ru
-                ? 'Водная гладь на миг расступается: огромный взгляд из глубины моргает прямо на тебя.'
-                : 'The pond surface parts for a heartbeat—a vast submerged eye blinks once at you.',
-            ],
-            choice: {
-              prompt: ru ? 'Ответить пруду?' : 'Answer the pond?',
-              optionA: { label: ru ? 'Моргнуть в ответ' : 'Blink Back', action: 'blink_yes' },
-              optionB: { label: ru ? 'Отступить' : 'Step Back', action: 'blink_no' },
-            },
-          });
-        } else if (catchKind === 'giant_tooth') {
-          const updated = mergeSaveProgress(saveProgress, { artifacts: ['giant_tooth'] });
-          setSaveProgress(updated);
-          persistSaveProgress(updated);
-          setActiveDialogue({
-            speakerId: 'narrator',
-            speakerName: ru ? 'Улов' : 'Pond Catch',
-            lines: [
-              ru
-                ? 'Леска натянулась до предела. На крючке — белый коренной зуб размером с сапог.'
-                : 'The line bends nearly double. You reel up a human molar the size of a boot.',
-            ],
-          });
-        } else if (catchKind === 'sand_boot') {
-          setActiveDialogue({
-            speakerId: 'narrator',
-            speakerName: ru ? 'Пруд' : 'Pond Catch',
-            lines: [
-              ru
-                ? 'Выловлен сапожок. Из него 2.4 секунды сыплется сухой песок — больше, чем могло поместиться. Почему он тёплый?'
-                : 'Reeled up an old rubber boot. Dry, warm sand pours from it far longer than its volume could ever hold.',
-            ],
-          });
-        } else {
-          setActiveDialogue({
-            speakerId: 'narrator',
-            speakerName: ru ? 'Пруд' : 'Pond Catch',
-            lines: [
-              catchKind === 'boot'
-                ? ru
-                  ? 'Выловлен старый резиновый сапожок.'
-                  : 'Reeled in an old rubber boot.'
-                : ru
-                  ? 'Поймана маленькая серебристая рыбка.'
-                  : 'Caught a tiny silver minnow.',
-            ],
-          });
+        if (sim.fishedToday) {
+          // Voluntary replayable tactile bobber fishing (Task 14D Slice A)
+          if (fishingTimerRef.current !== null) window.clearTimeout(fishingTimerRef.current);
+          setFishingPhase('casting');
+          sceneBridgeRef.current?.setPondBobberState('casting');
+          audioEngine.playFishingRippleSfx(false);
+          fishingTimerRef.current = window.setTimeout(() => {
+            setFishingPhase('bite');
+            sceneBridgeRef.current?.setPondBobberState('bite');
+            audioEngine.playFishingRippleSfx(true);
+            fishingTimerRef.current = null;
+          }, 1350);
+          return;
         }
+        // Start tactile bobber fishing (resolves canonical Day 10 tooth / Day 14 pond blink or varied catch on pull!)
+        if (fishingTimerRef.current !== null) window.clearTimeout(fishingTimerRef.current);
+        setFishingPhase('casting');
+        sceneBridgeRef.current?.setPondBobberState('casting');
+        audioEngine.playFishingRippleSfx(false);
+        fishingTimerRef.current = window.setTimeout(() => {
+          setFishingPhase('bite');
+          sceneBridgeRef.current?.setPondBobberState('bite');
+          audioEngine.playFishingRippleSfx(true);
+          fishingTimerRef.current = null;
+        }, 1350);
         return;
       }
 
@@ -1224,6 +1222,13 @@ export default function App() {
 
       if (kind === 'porch_chair') {
         setShowEvening(true);
+        return;
+      }
+
+      if (kind === 'hearth_table') {
+        audioEngine.playLeafRustle();
+        setHearthFeedback(null);
+        setShowHearthTable(true);
         return;
       }
 
@@ -1455,19 +1460,45 @@ export default function App() {
     }) => {
       const sess = worldSessionRef.current;
       const curSim = appStateRef.current.sim;
-      const updated: GlobalWorldState = {
+      const ru = isRussianFamily(appStateRef.current.language);
+      // Clear any stale living-moment popup or fishing line from the previous region!
+      setActiveLivingMoment(null);
+      if (fishingTimerRef.current !== null) {
+        window.clearTimeout(fishingTimerRef.current);
+        fishingTimerRef.current = null;
+      }
+      setFishingPhase('idle');
+      sceneBridgeRef.current?.setPondBobberState('idle');
+
+      let updated: GlobalWorldState = {
         ...info.world,
         currentRegion: info.regionId,
         playerPosition: { x: info.x, y: info.y, z: info.z },
         playerYaw: info.yaw,
       };
+      if (info.regionId === 'R02_OLD_VILLAGE') {
+        updated = noteVillageRevisit(updated);
+      }
+      if (info.regionId === 'R01_QUIET_MEADOW') {
+        const cozyRes = triggerCozyReturnContrast(updated);
+        if (cozyRes.triggered) {
+          updated = cozyRes.world;
+          audioEngine.playCozyHearthReturnChord();
+          setLivingMomentNote(ru ? cozyRes.textRu : cozyRes.textEn);
+          window.setTimeout(() => setLivingMomentNote(null), 7500);
+        }
+      }
       if (sess) {
         sess.replaceWorldState(updated);
         sess.saveCurrentSlot(curSim);
       }
       setWorldState(updated);
+      sceneBridgeRef.current?.setWorldState(updated);
+      const isStillness =
+        info.regionId === 'R04_LAKE_COUNTRY' &&
+        getLakeDiscoveryState(updated).stillness1700Active;
+      audioEngine.setRegionSoundscape(info.regionId, isStillness);
       const regDef = WORLD_REGISTRY[info.regionId];
-      const ru = isRussianFamily(appStateRef.current.language);
       setDayBanner(ru ? regDef.nameRu : regDef.nameEn);
       window.setTimeout(() => setDayBanner(null), 3200);
     },
@@ -1479,6 +1510,75 @@ export default function App() {
     const { language: curLang, sim: curSim } = appStateRef.current;
     const ru = isRussianFamily(curLang);
     if (!sess) return;
+
+    // Vertical Slice B (R04): Shoreline Acoustic Buoys, Phantom 17:00 Skiff, and Stone of Silence Basin
+    if (
+      item.id === 'poi_buoy_vodov' ||
+      item.id === 'poi_buoy_danila' ||
+      item.id === 'poi_buoy_oksana'
+    ) {
+      const buoyId: AcousticBuoyId =
+        item.id === 'poi_buoy_vodov'
+          ? 'buoy_vodov'
+          : item.id === 'poi_buoy_danila'
+            ? 'buoy_danila'
+            : 'buoy_oksana';
+      const tuned = tuneAcousticBuoy(sess.getWorldState(), buoyId);
+      sess.replaceWorldState(tuned.world);
+      sess.saveCurrentSlot(curSim);
+      setWorldState(tuned.world);
+      sceneBridgeRef.current?.setWorldState(tuned.world);
+      audioEngine.playAcousticBuoyTone(tuned.freqHz, tuned.alignedNow);
+      if (tuned.stillnessTriggeredNow) {
+        audioEngine.setRegionSoundscape('R04_LAKE_COUNTRY', true);
+      }
+      setLivingMomentNote(ru ? tuned.messageRu : tuned.messageEn);
+      window.setTimeout(() => setLivingMomentNote(null), 6500);
+      return;
+    }
+
+    if (item.id === 'poi_phantom_skiff_1700') {
+      const res = inspectPhantomSkiff(sess.getWorldState());
+      sess.replaceWorldState(res.world);
+      sess.saveCurrentSlot(curSim);
+      setWorldState(res.world);
+      sceneBridgeRef.current?.setWorldState(res.world);
+      audioEngine.playActionSfx('water');
+      setActiveDialogue({
+        speakerId: 'narrator',
+        speakerName: ru ? 'Пустая клинкерная лодка (17:00)' : 'Empty Clinker Skiff (17:00)',
+        lines: ru ? res.linesRu : res.linesEn,
+      });
+      return;
+    }
+
+    if (item.id === 'obj_silence_stone') {
+      audioEngine.playLeafRustle();
+      setShowStoneModal(true);
+      return;
+    }
+
+    // Vertical Slice C (R02): Market Well Gathering Scene & Marfa's Bronze Bell Anvil Strike
+    if (item.id === 'poi_village_square_scene') {
+      audioEngine.playUiClick();
+      setShowVillageSquareModal(true);
+      return;
+    }
+
+    if (item.id === 'poi_forge_bell_strike') {
+      const struck = strikeMarfaForgeBell(sess.getWorldState());
+      sess.replaceWorldState(struck.world);
+      sess.saveCurrentSlot(curSim);
+      setWorldState(struck.world);
+      sceneBridgeRef.current?.setWorldState(struck.world);
+      audioEngine.playBronzeBelfryBell();
+      setActiveDialogue({
+        speakerId: 'narrator',
+        speakerName: ru ? 'Наковальня Марфы · Отливка колокола' : 'Marfa’s Anvil · Bronze Bell Casting',
+        lines: [ru ? struck.outcomeRu : struck.outcomeEn],
+      });
+      return;
+    }
 
     if (item.kind === 'npc' && item.npcId) {
       const dlg = buildRegionNpcDialogue(item.npcId, sess.getWorldState(), ru);
@@ -1655,6 +1755,169 @@ export default function App() {
     onRegionInteract: handleRegionInteract,
     onRegionTransitioned: handleRegionTransitioned,
   });
+
+  const handleFishingCancel = useCallback(() => {
+    if (fishingTimerRef.current !== null) {
+      window.clearTimeout(fishingTimerRef.current);
+      fishingTimerRef.current = null;
+    }
+    setFishingPhase('idle');
+    sceneBridgeRef.current?.setPondBobberState('idle');
+  }, []);
+
+  const handleFishingPull = useCallback(() => {
+    const { sim: curSim, language: curLang, saveProgress: curSave } = appStateRef.current;
+    const ru = isRussianFamily(curLang);
+    const wasBite = fishingPhase === 'bite';
+    handleFishingCancel();
+
+    if (!wasBite) {
+      audioEngine.playFishingRippleSfx(false);
+      setLivingMomentNote(
+        ru
+          ? 'Поплавок чуть дёрнулся — подожди до отчётливой поклёвки или забрось снова.'
+          : 'The bobber rippled softly—wait for a clear dip or cast again whenever you like.'
+      );
+      window.setTimeout(() => setLivingMomentNote(null), 3500);
+      return;
+    }
+
+    // Preserve 100% of canonical Day 10 tooth / Day 14 pond blink triggers on first daily catch
+    if (!curSim.fishedToday && (curSim.day === 10 || curSim.day === 14)) {
+      const { next, catchKind } = fishInPond(curSim);
+      setSim(next);
+      audioEngine.playActionSfx('water');
+      if (catchKind === 'blinking_pond') {
+        setActiveDialogue({
+          speakerId: 'eye',
+          speakerName: ru ? 'Пруд' : 'The Pond',
+          lines: [
+            ru
+              ? 'Водная гладь на миг расступается: огромный взгляд из глубины моргает прямо на тебя.'
+              : 'The pond surface parts for a heartbeat—a vast submerged eye blinks once at you.',
+          ],
+          choice: {
+            prompt: ru ? 'Ответить пруду?' : 'Answer the pond?',
+            optionA: { label: ru ? 'Моргнуть в ответ' : 'Blink Back', action: 'blink_yes' },
+            optionB: { label: ru ? 'Отступить' : 'Step Back', action: 'blink_no' },
+          },
+        });
+        return;
+      }
+      if (catchKind === 'giant_tooth') {
+        const updated = mergeSaveProgress(curSave, { artifacts: ['giant_tooth'] });
+        setSaveProgress(updated);
+        persistSaveProgress(updated);
+        setActiveDialogue({
+          speakerId: 'narrator',
+          speakerName: ru ? 'Улов' : 'Pond Catch',
+          lines: [
+            ru
+              ? 'Леска натянулась до предела. На крючке — белый коренной зуб размером с сапог.'
+              : 'The line bends nearly double. You reel up a human molar the size of a boot.',
+          ],
+        });
+        return;
+      }
+    }
+
+    // Tactile varied catch (Slice A Rural Life) + marks daily quota fishedToday smoothly
+    if (!curSim.fishedToday) {
+      const { next } = fishInPond(curSim);
+      setSim(next);
+    }
+    const sess = worldSessionRef.current;
+    if (sess) {
+      const { world: nextWorld, catchDetails } = recordTactileFishingCatch(sess.getWorldState());
+      sess.replaceWorldState(nextWorld);
+      sess.saveCurrentSlot(curSim);
+      setWorldState(nextWorld);
+      sceneBridgeRef.current?.setWorldState(nextWorld);
+      audioEngine.playActionSfx('harvest');
+      setActiveDialogue({
+        speakerId: 'narrator',
+        speakerName: ru ? catchDetails.titleRu : catchDetails.titleEn,
+        lines: [ru ? catchDetails.detailRu : catchDetails.detailEn],
+      });
+    }
+  }, [fishingPhase, handleFishingCancel]);
+
+  const handleBrewHearth = useCallback((prepId: HearthPrepId) => {
+    const sess = worldSessionRef.current;
+    if (!sess) return;
+    const ru = isRussianFamily(appStateRef.current.language);
+    const res = brewHearthPreparation(sess.getWorldState(), prepId);
+    sess.replaceWorldState(res.world);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    if (prepId === 'currant_tea') audioEngine.playCocoaPourSfx(false);
+    else if (prepId === 'amber_lantern') audioEngine.playPureWaveChord();
+    else audioEngine.playLeafRustle();
+    setHearthFeedback(ru ? res.messageRu : res.messageEn);
+  }, []);
+
+  const handleSelectPorchDecor = useCallback((decor: PorchDecorId) => {
+    const sess = worldSessionRef.current;
+    if (!sess) return;
+    const ru = isRussianFamily(appStateRef.current.language);
+    const res = setPorchDecor(sess.getWorldState(), decor);
+    sess.replaceWorldState(res.world);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    audioEngine.playLeafRustle();
+    setHearthFeedback(ru ? res.labelRu : res.labelEn);
+  }, []);
+
+  const handleResolveStone = useCallback((choice: Exclude<StoneResolutionId, 'unresolved'>) => {
+    const sess = worldSessionRef.current;
+    if (!sess) return;
+    const ru = isRussianFamily(appStateRef.current.language);
+    const res = resolveStoneOfSilence(sess.getWorldState(), choice);
+    sess.replaceWorldState(res.world);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    audioEngine.setRegionSoundscape('R04_LAKE_COUNTRY', false);
+    audioEngine.playPureWaveChord();
+    setShowStoneModal(false);
+    setActiveDialogue({
+      speakerId: 'narrator',
+      speakerName: ru ? 'Камень Тишины · Развязка' : 'Stone of Silence · Resolution',
+      lines: [ru ? res.outcomeRu : res.outcomeEn],
+    });
+  }, []);
+
+  const handleChooseFolkloreLens = useCallback((lens: Exclude<FolkloreLensId, 'undecided'>) => {
+    const sess = worldSessionRef.current;
+    if (!sess) return;
+    const nextWorld = setFolkloreInterpretation(sess.getWorldState(), lens);
+    sess.replaceWorldState(nextWorld);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(nextWorld);
+    sceneBridgeRef.current?.setWorldState(nextWorld);
+    audioEngine.playUiClick();
+  }, []);
+
+  const handleResolveVillageSquare = useCallback((path: Exclude<VillageResolutionPath, 'none'>) => {
+    const sess = worldSessionRef.current;
+    if (!sess) return;
+    const ru = isRussianFamily(appStateRef.current.language);
+    const res = resolveVillageSquareScene(sess.getWorldState(), path);
+    sess.replaceWorldState(res.world);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    if (path === 'shared_tea') audioEngine.playCocoaPourSfx(false);
+    else audioEngine.playPureWaveChord();
+    setShowVillageSquareModal(false);
+    setActiveDialogue({
+      speakerId: 'narrator',
+      speakerName: ru ? 'Рыночная площадь Бережков' : 'Berezhki Market Square',
+      lines: [ru ? res.outcomeRu : res.outcomeEn],
+    });
+  }, []);
 
   const handleSelectPattern = useCallback((pattern: HudPatternId) => {
     setSelectedPattern(pattern);
@@ -2076,7 +2339,11 @@ export default function App() {
             r.showDiary ||
             r.showEvening ||
             r.showSettings ||
-            r.showChapters
+            r.showChapters ||
+            showHearthTable ||
+            showStoneModal ||
+            showVillageSquareModal ||
+            fishingPhase !== 'idle'
           ) {
             setShowWorldMap(false);
             setActiveDialogue(null);
@@ -2084,11 +2351,18 @@ export default function App() {
             setShowEvening(false);
             setShowSettings(false);
             setShowChapters(false);
+            setShowHearthTable(false);
+            setShowStoneModal(false);
+            setShowVillageSquareModal(false);
+            if (fishingPhase !== 'idle') handleFishingCancel();
           } else if (r.currentInterior && isInteriorExitOpen(r.sim, r.currentInterior)) {
             closeInteriorRoom();
           } else {
             setScreenState('paused');
           }
+        } else if (fishingPhase !== 'idle' && (e.code === 'Space' || e.code === r.bindings.interact)) {
+          e.preventDefault();
+          handleFishingPull();
         } else if (e.code === r.bindings.journal) {
           if (r.showDiary) {
             setShowDiary(false);
@@ -2102,7 +2376,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeInteriorRoom, handleOpenDiary]);
+  }, [
+    closeInteriorRoom,
+    handleOpenDiary,
+    showHearthTable,
+    showStoneModal,
+    showVillageSquareModal,
+    fishingPhase,
+    handleFishingCancel,
+    handleFishingPull,
+  ]);
 
   const handleResolveLivingMoment = useCallback((optionId: 'intervene' | 'observe') => {
     const sess = worldSessionRef.current;
@@ -2126,7 +2409,17 @@ export default function App() {
 
   // Evaluate rare autonomous Living Valley Moments discreetly on region entry or active play (zero per-frame work)
   useEffect(() => {
-    if (screenState !== 'playing' || currentInterior !== null || activeDialogue || showDiary || showWorldMap) {
+    if (
+      screenState !== 'playing' ||
+      currentInterior !== null ||
+      activeDialogue ||
+      showDiary ||
+      showWorldMap ||
+      showHearthTable ||
+      showStoneModal ||
+      showVillageSquareModal ||
+      fishingPhase !== 'idle'
+    ) {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -2136,9 +2429,21 @@ export default function App() {
       if (candidate) {
         setActiveLivingMoment(candidate);
       }
-    }, 900);
+    }, 3200);
     return () => window.clearTimeout(timer);
-  }, [screenState, currentInterior, worldState.currentRegion, worldState.storyFlags.length, activeDialogue, showDiary, showWorldMap]);
+  }, [
+    screenState,
+    currentInterior,
+    worldState.currentRegion,
+    worldState.storyFlags.length,
+    activeDialogue,
+    showDiary,
+    showWorldMap,
+    showHearthTable,
+    showStoneModal,
+    showVillageSquareModal,
+    fishingPhase,
+  ]);
 
   // Start / Continue / Chapter Handlers
   const startNewGame = () => {
@@ -2151,6 +2456,10 @@ export default function App() {
     setShowWorldMap(false);
     setShowChapters(false);
     setShowSettings(false);
+    setShowHearthTable(false);
+    setShowStoneModal(false);
+    setShowVillageSquareModal(false);
+    handleFishingCancel();
     setActiveLivingMoment(null);
     setLivingMomentNote(null);
 
@@ -2716,6 +3025,45 @@ export default function App() {
           onKnitRow={handleKnitRow}
           onFinishEvening={handleFinishEvening}
           onClose={handleCloseEvening}
+        />
+      )}
+
+      {screenState === 'playing' && fishingPhase !== 'idle' && (
+        <TactileFishingHUD
+          phase={fishingPhase}
+          ru={isRussianFamily(language)}
+          onPull={handleFishingPull}
+          onCancel={handleFishingCancel}
+        />
+      )}
+
+      {screenState === 'playing' && showHearthTable && (
+        <HearthTableModal
+          world={worldState}
+          ru={isRussianFamily(language)}
+          feedback={hearthFeedback}
+          onBrew={handleBrewHearth}
+          onSelectDecor={handleSelectPorchDecor}
+          onClose={() => setShowHearthTable(false)}
+        />
+      )}
+
+      {screenState === 'playing' && showStoneModal && (
+        <StoneOfSilenceModal
+          world={worldState}
+          ru={isRussianFamily(language)}
+          onResolve={handleResolveStone}
+          onChooseLens={handleChooseFolkloreLens}
+          onClose={() => setShowStoneModal(false)}
+        />
+      )}
+
+      {screenState === 'playing' && showVillageSquareModal && (
+        <VillageSquareModal
+          world={worldState}
+          ru={isRussianFamily(language)}
+          onSelectPath={handleResolveVillageSquare}
+          onClose={() => setShowVillageSquareModal(false)}
         />
       )}
 

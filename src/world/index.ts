@@ -35,6 +35,7 @@ export * from './relationshipEngine';
 export * from './eventEngine';
 export * from './mysteryEngine';
 export * from './livingMomentsEngine';
+export * from './verticalSlicesEngine';
 export * from './worldStreaming';
 
 /**

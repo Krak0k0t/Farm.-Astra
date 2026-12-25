@@ -88,6 +88,12 @@ class SilentFarmAudioEngine {
   private sfxBus: GainNode | null = null;
   private droneGain: GainNode | null = null;
   private droneOsc: OscillatorNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private stillnessOsc: OscillatorNode | null = null;
+  private stillnessGain: GainNode | null = null;
+  private currentRegionId = 'R01_QUIET_MEADOW';
+  private stillness1700Active = false;
 
   private audioEl: HTMLAudioElement | null = null;
   private mediaSource: MediaElementAudioSourceNode | null = null;
@@ -518,31 +524,71 @@ class SilentFarmAudioEngine {
     filter.type = 'bandpass';
     filter.frequency.value = 390;
     filter.Q.value = 0.7;
+    this.windFilter = filter;
 
     const windGain = this.ctx.createGain();
     windGain.gain.value = 0.065;
+    this.windGain = windGain;
 
     noise.connect(filter);
     filter.connect(windGain);
     windGain.connect(this.ambientBus);
     noise.start();
 
+    // 52 Hz subtle karst stillness resonator (silent unless 17:00 Stillness episode triggers)
+    this.stillnessOsc = this.ctx.createOscillator();
+    this.stillnessGain = this.ctx.createGain();
+    this.stillnessOsc.type = 'sine';
+    this.stillnessOsc.frequency.value = 52;
+    this.stillnessGain.gain.value = 0;
+    this.stillnessOsc.connect(this.stillnessGain);
+    this.stillnessGain.connect(this.ambientBus);
+    this.stillnessOsc.start();
+
     const chirp = () => {
-      if (this.ctx && this.ambientBus && !this.isMuted && this.dreadLevel < 0.75) {
+      if (this.ctx && this.ambientBus && !this.isMuted && !this.stillness1700Active && this.dreadLevel < 0.75) {
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();
-        osc.type = 'sine';
-        const base = 1580 + Math.random() * 880;
-        osc.frequency.setValueAtTime(base, now);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.24, now + 0.07);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.012, now + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-        osc.connect(g);
-        g.connect(this.ambientBus);
-        osc.start(now);
-        osc.stop(now + 0.16);
+        if (this.currentRegionId === 'R04_LAKE_COUNTRY') {
+          // Gentle Mirror Lake shore water lap
+          osc.type = 'sine';
+          const base = 310 + Math.random() * 140;
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 0.78, now + 0.18);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.011, now + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+          osc.connect(g);
+          g.connect(this.ambientBus);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else if (this.currentRegionId === 'R02_OLD_VILLAGE') {
+          // Warm village distance forge tap or swallow chirp
+          osc.type = Math.random() > 0.45 ? 'sine' : 'triangle';
+          const base = osc.type === 'sine' ? 1420 + Math.random() * 640 : 620 + Math.random() * 120;
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 1.12, now + 0.09);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.01, now + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+          osc.connect(g);
+          g.connect(this.ambientBus);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        } else if (this.currentRegionId !== 'R08_ROOT_GALLERY') {
+          osc.type = 'sine';
+          const base = this.currentRegionId === 'R03_GREAT_FOREST' ? 1180 + Math.random() * 620 : 1580 + Math.random() * 880;
+          osc.frequency.setValueAtTime(base, now);
+          osc.frequency.exponentialRampToValueAtTime(base * 1.24, now + 0.07);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.012, now + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+          osc.connect(g);
+          g.connect(this.ambientBus);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        }
       }
       this.ambientTimer = window.setTimeout(chirp, 3200 + Math.random() * 4800);
     };
@@ -1228,6 +1274,113 @@ class SilentFarmAudioEngine {
 
     emitSpatial(7.6, 4.6, 17.5, 'pond');
     emitSpatial(11.5, -4.5, 16.0, 'hive');
+  }
+
+  /**
+   * Region-distinct atmospheric soundscape & rare "Stillness 17:00" artistic silence controller.
+   */
+  public setRegionSoundscape(regionId: string, stillness1700 = false): void {
+    this.currentRegionId = regionId;
+    this.stillness1700Active = stillness1700;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const regionFreqMap: Record<string, { freq: number; gain: number }> = {
+      R01_QUIET_MEADOW: { freq: 390, gain: 0.065 },
+      R02_OLD_VILLAGE: { freq: 340, gain: 0.055 },
+      R03_GREAT_FOREST: { freq: 270, gain: 0.082 },
+      R04_LAKE_COUNTRY: { freq: 470, gain: 0.072 },
+      R05_OLD_HIGHWAY: { freq: 620, gain: 0.085 },
+      R06_ABANDONED_PARK: { freq: 310, gain: 0.05 },
+      R07_NORTHERN_LANDS: { freq: 740, gain: 0.095 },
+      R08_ROOT_GALLERY: { freq: 145, gain: 0.06 },
+    };
+    const profile = regionFreqMap[regionId] ?? regionFreqMap.R01_QUIET_MEADOW;
+
+    if (this.windFilter && this.windGain) {
+      this.windFilter.frequency.setTargetAtTime(stillness1700 ? 115 : profile.freq, now, 0.8);
+      this.windGain.gain.setTargetAtTime(stillness1700 ? 0.012 : profile.gain, now, 0.8);
+    }
+    if (this.stillnessGain) {
+      this.stillnessGain.gain.setTargetAtTime(stillness1700 ? 0.055 : 0, now, 0.9);
+    }
+    // Gently pull music into uncanny quiet during the 17:00 stillness peak so silence itself speaks
+    this.setEventSilenceDuck(stillness1700);
+  }
+
+  public playFishingRippleSfx(isBite = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.isMuted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    const f0 = isBite ? 540 : 390;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(isBite ? 860 : 210, now + 0.14);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(isBite ? 0.085 : 0.06, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    osc.connect(g).connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  public playAcousticBuoyTone(freqHz: number, aligned: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.isMuted) return;
+    const now = ctx.currentTime;
+    const partials = aligned ? [1, 2.0, 3.0] : [1, 1.41];
+    partials.forEach((mul, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freqHz * mul, now);
+      const peak = (aligned ? 0.095 : 0.06) / (idx + 1);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (aligned ? 2.1 : 0.95));
+      osc.connect(g).connect(this.sfxBus!);
+      osc.start(now);
+      osc.stop(now + (aligned ? 2.2 : 1.0));
+    });
+  }
+
+  public playBronzeBelfryBell(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.isMuted) return;
+    const now = ctx.currentTime;
+    [220, 440, 659.25, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.11 / (i + 1), now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 3.1 - i * 0.45);
+      osc.connect(g).connect(this.sfxBus!);
+      osc.start(now);
+      osc.stop(now + 3.2);
+    });
+  }
+
+  public playCozyHearthReturnChord(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxBus || this.isMuted) return;
+    const now = ctx.currentTime;
+    [261.63, 329.63, 392.0, 493.88, 587.33].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = now + i * 0.08;
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.055, start + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 2.2);
+      osc.connect(g).connect(this.sfxBus!);
+      osc.start(start);
+      osc.stop(start + 2.25);
+    });
   }
 
   private findVoiceForLang(synth: SpeechSynthesis, lang: string): SpeechSynthesisVoice | undefined {

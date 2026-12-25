@@ -432,6 +432,9 @@ export function getContextualPromptText(
       ? strings.knitRowBtn
       : strings.knitEvening;
   }
+  if (kind === 'hearth_table') {
+    return ru ? 'Стол очага и самовар' : 'Hearth & Tea Table';
+  }
   if (kind === 'pond') {
     if (state.campaignMode === 'winter_frost' || state.day >= 22) {
       if (state.pondThawed) return strings.rootGalleryLabel;
