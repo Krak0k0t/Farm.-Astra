@@ -2719,24 +2719,6 @@ export default function App() {
         />
       )}
 
-      {screenState === 'paused' && !showChapters && !showSettings && (
-        <PauseModal
-          strings={strings}
-          hintsEnabled={sim.hintsEnabled}
-          onToggleHints={handleToggleHints}
-          onResume={handleResumeGame}
-          onOpenChapters={handleOpenChapters}
-          onOpenSettings={handleOpenSettings}
-          onRestartChapter={() =>
-            sim.campaignMode !== 'main'
-              ? startCampaign(sim.campaignMode)
-              : startSpecificChapter(sim.chapter)
-          }
-          onReturnTitle={handleReturnTitle}
-          onSecretPauseClick={handleSecretPauseClick}
-        />
-      )}
-
       {showWorldMap && screenState === 'playing' && (
         <WorldMapModal
           world={worldState}
@@ -2768,7 +2750,7 @@ export default function App() {
         />
       )}
 
-      {showSettings && (
+      {((screenState === 'paused' && !showChapters) || showSettings) && (
         <SettingsModal
           strings={strings}
           language={language}
@@ -2780,6 +2762,33 @@ export default function App() {
           highContrast={highContrast}
           hintsEnabled={screenState === 'title' ? preferredHintsEnabled : sim.hintsEnabled}
           dreadOverride={dreadOverride}
+          pauseControls={
+            screenState === 'paused'
+              ? {
+                  onResume: () => {
+                    setShowSettings(false);
+                    handleResumeGame();
+                  },
+                  onOpenChapters: () => {
+                    setShowSettings(false);
+                    handleOpenChapters();
+                  },
+                  onRestartChapter: () => {
+                    setShowSettings(false);
+                    if (sim.campaignMode !== 'main') {
+                      startCampaign(sim.campaignMode);
+                    } else {
+                      startSpecificChapter(sim.chapter);
+                    }
+                  },
+                  onReturnTitle: () => {
+                    setShowSettings(false);
+                    handleReturnTitle();
+                  },
+                  onSecretPauseClick: handleSecretPauseClick,
+                }
+              : undefined
+          }
           onChangeLanguage={setLanguage}
           onChangeDifficulty={setDifficulty}
           onChangeGraphics={setGraphics}
@@ -2789,7 +2798,10 @@ export default function App() {
           onChangeHighContrast={setHighContrast}
           onToggleHints={handleToggleHints}
           onChangeDreadOverride={setDreadOverride}
-          onClose={handleCloseSettings}
+          onClose={() => {
+            handleCloseSettings();
+            if (screenState === 'paused') handleResumeGame();
+          }}
         />
       )}
 

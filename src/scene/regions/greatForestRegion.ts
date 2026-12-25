@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   applyFoxPoseToRig,
   computeFoxPose,
@@ -517,67 +518,30 @@ export async function createGreatForestRegion(ctx: RegionLoadContext): Promise<P
     }
   }
 
-  // Tall Dark Spruces (2-tier crowns)
-  const spruceTrunk = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.18, 0.34, 7.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x453123, roughness: 0.94 }),
-    Math.max(1, spruces.length)
-  );
-  const spruceLow = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(3.2, 7.4, 7),
-    new THREE.MeshStandardMaterial({ color: 0x264431, roughness: 0.92 }),
-    Math.max(1, spruces.length)
-  );
-  const spruceTop = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(2.1, 6.2, 7),
-    new THREE.MeshStandardMaterial({ color: 0x2f533c, roughness: 0.9 }),
-    Math.max(1, spruces.length)
-  );
-  spruces.forEach((t, i) => {
-    const ty = getGreatForestTerrainHeight(t.x, t.z);
-    dummy.rotation.set(0, i * 0.7, 0);
-    dummy.scale.setScalar(t.s);
-    dummy.position.set(t.x, ty + 3.4 * t.s, t.z);
-    dummy.updateMatrix();
-    spruceTrunk.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(t.x, ty + 6.4 * t.s, t.z);
-    dummy.updateMatrix();
-    spruceLow.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(t.x, ty + 10.6 * t.s, t.z);
-    dummy.updateMatrix();
-    spruceTop.setMatrixAt(i, dummy.matrix);
+  // Dense, towering realistic northern pine forest, lush forest undergrowth & ferns (`/valley/forest.webp`)
+  const forestFoliage = populateRegionValleyFoliage(rootGroup, {
+    bounds: GREAT_FOREST_BOUNDS,
+    getTerrainHeight: getGreatForestTerrainHeight,
+    seed: 3037,
+    treesPerVariant: 310,
+    bushCount: 540,
+    tuftCount: 950,
+    grassClusters: 4600,
+    stoneCount: 200,
+    treeScaleRange: [9.0, 19.5],
+    treeTintHex: 0x7c9286,
+    bushTintHex: 0xbfc09b,
+    isBlocked: (x, z, kind) => {
+      const clearR = kind === 'tree' ? 16 : 9;
+      if (Math.hypot(x + 85, z + 195) < clearR) return true; // Forester lodge
+      if (Math.hypot(x - 42, z + 260) < clearR) return true; // Aglaya hut
+      if (Math.hypot(x + 165, z + 170) < clearR) return true; // Charcoal clearing
+      if (Math.hypot(x - 18, z + 365) < (kind === 'tree' ? 20 : 12)) return true; // Inverted birches ring
+      if (Math.hypot(x + 120, z + 120) < (kind === 'tree' ? 14 : 8)) return true; // Fox ridge
+      if (Math.hypot(x + 28, z + 66) < 12 || Math.hypot(x + 195, z + 148) < 12) return true; // Transition gates
+      return false;
+    },
   });
-  spruceTrunk.instanceMatrix.needsUpdate = true;
-  spruceLow.instanceMatrix.needsUpdate = true;
-  spruceTop.instanceMatrix.needsUpdate = true;
-  rootGroup.add(spruceTrunk, spruceLow, spruceTop);
-
-  // Red-barked Tall Scots Pines (high canopy crowns creating light shafts!)
-  const pineTrunk = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.2, 0.32, 11.0, 6),
-    new THREE.MeshStandardMaterial({ color: 0x8a5236, roughness: 0.9 }),
-    Math.max(1, tallPines.length)
-  );
-  const pineCanopy = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(3.1, 1),
-    new THREE.MeshStandardMaterial({ color: 0x3b6240, roughness: 0.88 }),
-    Math.max(1, tallPines.length)
-  );
-  tallPines.forEach((t, i) => {
-    const ty = getGreatForestTerrainHeight(t.x, t.z);
-    dummy.rotation.set(0, i * 1.3, 0);
-    dummy.scale.set(t.s, t.s, t.s);
-    dummy.position.set(t.x, ty + 5.2 * t.s, t.z);
-    dummy.updateMatrix();
-    pineTrunk.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(t.x, ty + 10.9 * t.s, t.z);
-    dummy.scale.set(t.s * 1.15, t.s * 0.65, t.s * 1.15);
-    dummy.updateMatrix();
-    pineCanopy.setMatrixAt(i, dummy.matrix);
-  });
-  pineTrunk.instanceMatrix.needsUpdate = true;
-  pineCanopy.instanceMatrix.needsUpdate = true;
-  rootGroup.add(pineTrunk, pineCanopy);
 
   // Mossy Boulders & Fox Ridge Granite Outcrop
   const boulderInst = new THREE.InstancedMesh(
@@ -841,6 +805,7 @@ export async function createGreatForestRegion(ctx: RegionLoadContext): Promise<P
       return items;
     },
     update(dt, elapsed, uCtx) {
+      forestFoliage.update(elapsed);
       const atmo = computeRegionTimeAtmosphere(uCtx.world, {
         daySkyHex: 0x9bb8b0,
         dayZenithHex: 0x527572,

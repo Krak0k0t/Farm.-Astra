@@ -1009,7 +1009,15 @@ export const ChapterSelectModal: React.FC<{
   );
 };
 
-/* ---------- 5. Settings & Key/Mouse Rebinding Modal (Compact 2-Page Switch) ---------- */
+export interface UnifiedPauseControls {
+  onResume: () => void;
+  onOpenChapters: () => void;
+  onRestartChapter: () => void;
+  onReturnTitle: () => void;
+  onSecretPauseClick?: () => void;
+}
+
+/* ---------- 5. Unified Pause & Settings Modal (Compact 2-Page Switch) ---------- */
 export const SettingsModal: React.FC<{
   strings: UIStrings;
   language: LanguageCode;
@@ -1021,6 +1029,7 @@ export const SettingsModal: React.FC<{
   highContrast: boolean;
   hintsEnabled: boolean;
   dreadOverride: number | null;
+  pauseControls?: UnifiedPauseControls;
   onChangeLanguage: (l: LanguageCode) => void;
   onChangeDifficulty: (d: Difficulty) => void;
   onChangeGraphics: (g: GraphicsQuality) => void;
@@ -1042,6 +1051,7 @@ export const SettingsModal: React.FC<{
   highContrast,
   hintsEnabled,
   dreadOverride,
+  pauseControls,
   onChangeLanguage,
   onChangeDifficulty,
   onChangeGraphics,
@@ -1054,6 +1064,7 @@ export const SettingsModal: React.FC<{
   onClose,
 }) => {
   const [page, setPage] = useState(0);
+  const [confirmChapters, setConfirmChapters] = useState(false);
   const [listeningField, setListeningField] = useState<keyof KeyBindings | null>(null);
   const [audioState, setAudioState] = useState(() => audioEngine.getState());
 
@@ -1102,13 +1113,18 @@ export const SettingsModal: React.FC<{
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={strings.settings}
-        className="wi-panel rounded-lg max-w-xl w-full p-3.5 sm:p-4 space-y-2.5"
+        data-testid="unified-pause-settings-modal"
+        aria-label={pauseControls ? `${strings.pause} · ${strings.settings}` : strings.settings}
+        className="wi-panel rounded-lg max-w-xl w-full max-h-[92vh] overflow-y-auto p-3.5 sm:p-4 space-y-2.5"
       >
         <div className="flex items-center justify-between border-b border-amber-200/15 pb-2">
           <div className="flex items-center gap-2">
-            <h2 className="font-display text-lg text-amber-200 wi-text-shadow leading-tight">
-              {strings.settings}
+            <h2
+              data-testid={pauseControls ? 'secret-pause-unlock' : undefined}
+              onClick={pauseControls?.onSecretPauseClick}
+              className={`font-display text-lg text-amber-200 wi-text-shadow leading-tight ${pauseControls ? 'cursor-pointer select-none' : ''}`}
+            >
+              {pauseControls ? `${strings.pause} · ${strings.settings}` : strings.settings}
             </h2>
             <span className="text-[11px] font-mono text-amber-200/70 tabular-nums">
               {page + 1}/2
@@ -1116,6 +1132,7 @@ export const SettingsModal: React.FC<{
           </div>
           <button
             type="button"
+            data-testid="pause-settings-close"
             onClick={() => {
               audioEngine.playUiClick();
               onClose();
@@ -1126,6 +1143,86 @@ export const SettingsModal: React.FC<{
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Unified In-Game Pause Actions Bar */}
+        {pauseControls && (
+          <div className="rounded-md bg-black/30 border border-amber-200/20 p-2 space-y-2">
+            {confirmChapters ? (
+              <div className="space-y-1.5">
+                <div className="text-xs font-display text-amber-200">{strings.confirmChapterTitle}</div>
+                <p className="text-[11px] text-amber-100/80 leading-snug">{strings.confirmChapterBody}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      setConfirmChapters(false);
+                      pauseControls.onOpenChapters();
+                    }}
+                    className="df-btn df-btn-primary rounded-md py-1.5 px-2.5 text-xs"
+                  >
+                    {strings.confirmYes}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playUiClick();
+                      setConfirmChapters(false);
+                    }}
+                    className="df-btn rounded-md py-1.5 px-2.5 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                  >
+                    {strings.confirmNo}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  data-testid="pause-resume-btn"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    pauseControls.onResume();
+                  }}
+                  className="df-btn df-btn-primary rounded-md py-1.5 px-2 text-xs font-medium"
+                >
+                  {strings.resume}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    setConfirmChapters(true);
+                  }}
+                  className="df-btn rounded-md py-1.5 px-2 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                >
+                  {strings.chapterSelect}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    pauseControls.onRestartChapter();
+                  }}
+                  className="df-btn rounded-md py-1.5 px-2 text-xs border border-amber-300/35 bg-black/35 text-amber-100"
+                >
+                  {strings.restartChapter}
+                </button>
+                <button
+                  type="button"
+                  data-testid="pause-return-title-btn"
+                  onClick={() => {
+                    audioEngine.playUiClick();
+                    pauseControls.onReturnTitle();
+                  }}
+                  className="df-btn rounded-md py-1.5 px-2 text-xs border border-rose-300/35 bg-rose-950/35 text-rose-100"
+                >
+                  {strings.mainMenu}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {page === 0 ? (
           <div className="space-y-2.5">

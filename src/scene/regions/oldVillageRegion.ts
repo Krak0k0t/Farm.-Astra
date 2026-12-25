@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
   buildTransitionSignpost,
@@ -613,59 +614,29 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     });
   }
 
-  const birches = treePositions.filter((t) => t.kind === 'birch');
-  const pines = treePositions.filter((t) => t.kind === 'pine');
-
-  const birchTrunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.16, 0.24, 5.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.88 }),
-    Math.max(1, birches.length)
-  );
-  const birchCrownInst = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(2.3, 1),
-    new THREE.MeshStandardMaterial({ color: 0x8aa858, roughness: 0.9 }),
-    Math.max(1, birches.length)
-  );
-  birches.forEach((t, i) => {
-    const ty = getOldVillageTerrainHeight(t.x, t.z);
-    dummy.position.set(t.x, ty + 2.5 * t.scale, t.z);
-    dummy.rotation.set(0, i * 0.9, 0);
-    dummy.scale.setScalar(t.scale);
-    dummy.updateMatrix();
-    birchTrunkInst.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(t.x, ty + 5.3 * t.scale, t.z);
-    dummy.scale.set(t.scale * 1.05, t.scale * 0.9, t.scale * 1.05);
-    dummy.updateMatrix();
-    birchCrownInst.setMatrixAt(i, dummy.matrix);
+  // Lush realistic Valley foliage (`/valley/forest.webp` northern pines, leafy bushes, wild meadow tufts, swaying grass & mossy boulders)
+  const villageFoliage = populateRegionValleyFoliage(rootGroup, {
+    bounds: OLD_VILLAGE_BOUNDS,
+    getTerrainHeight: getOldVillageTerrainHeight,
+    seed: 2027,
+    treesPerVariant: 170,
+    bushCount: 420,
+    tuftCount: 820,
+    grassClusters: 4200,
+    stoneCount: 160,
+    treeScaleRange: [7.5, 15.5],
+    isBlocked: (x, z, kind) => {
+      if (Math.hypot(x + 185, z - 8) < (kind === 'tree' ? 30 : 20)) return true; // Market square
+      if (Math.hypot(x + 170, z + 30) < (kind === 'tree' ? 20 : 13)) return true; // Village pond
+      if (Math.abs(z - 8) < (kind === 'tree' ? 11 : 6.5) && x > -250 && x < -60) return true; // Main east-west village road
+      if (Math.abs(x + 195) < (kind === 'tree' ? 11 : 6.5) && z < 0 && z > -150) return true; // North road to Forest
+      for (const b of collidersBox) {
+        const padB = kind === 'tree' ? 7 : 3;
+        if (x >= b.minX - padB && x <= b.maxX + padB && z >= b.minZ - padB && z <= b.maxZ + padB) return true;
+      }
+      return false;
+    },
   });
-  birchTrunkInst.instanceMatrix.needsUpdate = true;
-  birchCrownInst.instanceMatrix.needsUpdate = true;
-  rootGroup.add(birchTrunkInst, birchCrownInst);
-
-  const pineTrunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.22, 0.34, 6.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x523b2a, roughness: 0.92 }),
-    Math.max(1, pines.length)
-  );
-  const pineCrownInst = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(2.7, 7.6, 7),
-    new THREE.MeshStandardMaterial({ color: 0x3b5c42, roughness: 0.9 }),
-    Math.max(1, pines.length)
-  );
-  pines.forEach((t, i) => {
-    const ty = getOldVillageTerrainHeight(t.x, t.z);
-    dummy.position.set(t.x, ty + 3.0 * t.scale, t.z);
-    dummy.rotation.set(0, i * 1.1, 0);
-    dummy.scale.setScalar(t.scale);
-    dummy.updateMatrix();
-    pineTrunkInst.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(t.x, ty + 6.9 * t.scale, t.z);
-    dummy.updateMatrix();
-    pineCrownInst.setMatrixAt(i, dummy.matrix);
-  });
-  pineTrunkInst.instanceMatrix.needsUpdate = true;
-  pineCrownInst.instanceMatrix.needsUpdate = true;
-  rootGroup.add(pineTrunkInst, pineCrownInst);
 
   // 11. Physical Transition Signposts matching WORLD_REGISTRY gates
   rootGroup.add(
@@ -897,6 +868,7 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
       return items;
     },
     update(dt, elapsed, uCtx) {
+      villageFoliage.update(elapsed);
       const atmo = computeRegionTimeAtmosphere(uCtx.world, {
         daySkyHex: 0xb8d4e8,
         dayZenithHex: 0x6f9cc4,

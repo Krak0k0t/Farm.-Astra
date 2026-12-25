@@ -1408,74 +1408,9 @@ export function mountSilentFarmScene(
     });
   };
 
+  // Primitive low-poly ConeGeometry pine LODs removed — realistic `/valley/forest.webp` northern pine forest
+  // and lush meadow foliage are provided cleanly by `livingValley()`.
   const treesGroup = new THREE.Group();
-  for (let i = 0; i < treeCount; i++) {
-    const angle = (i / treeCount) * Math.PI * 2 + (i % 3) * 0.07;
-    const dist = 36 + (i % 6) * 5.2;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
-    if (Math.abs(x) < 4.5 && z > 8) continue;
-    if (Math.abs(x - getEasternBrookCenterX(z)) < 3.6 && z >= -38 && z <= 42) continue;
-    if (Math.hypot(x - ORCHARD_POS.x, z - ORCHARD_POS.z) < ORCHARD_POS.padRadius + 1.5) continue;
-    let nearLandmark = false;
-    for (let li = 0; li < OUTER_LANDMARKS.length; li++) {
-      const lm = OUTER_LANDMARKS[li];
-      if (Math.hypot(x - lm.x, z - lm.z) < lm.padRadius + 1.6) {
-        nearLandmark = true;
-        break;
-      }
-    }
-    if (nearLandmark) continue;
-
-    const lod = new THREE.LOD();
-    const s = 0.85 + ((i * 37) % 30) / 100;
-    const y = getMeadowTerrainHeight(x, z);
-    lod.position.set(x, y, z);
-    lod.rotation.y = angle;
-    lod.scale.setScalar(s);
-
-    const hi = new THREE.Group();
-    const tHi = new THREE.Mesh(trunkGeoHi, trunkMat);
-    tHi.castShadow = true;
-    for (let ri = 0; ri < 3; ri++) {
-      const ra = (ri / 3) * Math.PI * 2 + i * 0.4;
-      const root = new THREE.Mesh(rootGeoHi, trunkMat);
-      root.position.set(Math.cos(ra) * 0.25, 0.16, Math.sin(ra) * 0.25);
-      root.rotation.set(Math.sin(ra) * 0.45, 0, -Math.cos(ra) * 0.45);
-      hi.add(root);
-    }
-    const brL = new THREE.Mesh(branchGeoHi, trunkMat);
-    brL.position.set(-0.42, 1.85, 0.12);
-    brL.rotation.z = 0.72;
-    const brR = new THREE.Mesh(branchGeoHi, trunkMat);
-    brR.position.set(0.4, 2.15, -0.15);
-    brR.rotation.z = -0.68;
-    const c1 = new THREE.Mesh(tier1Geo, canopyMat);
-    c1.castShadow = true;
-    c1.receiveShadow = true;
-    const c2 = new THREE.Mesh(tier2Geo, canopyMat);
-    c2.castShadow = true;
-    const c3 = new THREE.Mesh(tier3Geo, canopyCrownMat);
-    c3.castShadow = true;
-    hi.add(tHi, brL, brR, c1, c2, c3);
-
-    const mid = new THREE.Group();
-    mid.add(
-      new THREE.Mesh(trunkGeoMid, trunkMat),
-      new THREE.Mesh(canopyGeoMid1, canopyMat),
-      new THREE.Mesh(canopyGeoMid2, canopyCrownMat)
-    );
-
-    const lo = new THREE.Group();
-    lo.add(new THREE.Mesh(trunkGeoLo, trunkMat), new THREE.Mesh(canopyGeoLo, canopyMat));
-
-    lod.addLevel(hi, 0);
-    lod.addLevel(mid, 17);
-    lod.addLevel(lo, 24);
-    lo.clear(); // Far canopy is supplied by the instanced forest.
-    treesGroup.add(lod);
-    registerShadowCaster(lod, 2.3 * s, 3.6 * s, true, false);
-  }
   outdoorRoot.add(treesGroup);
 
   // Northeastern Blossom Apple Orchard at ORCHARD_POS (28, -26)

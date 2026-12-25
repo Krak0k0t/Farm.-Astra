@@ -269,31 +269,17 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           <button
             type="button"
             tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              audioEngine.playUiClick();
-              onOpenSettings();
-            }}
-            className="cozy-brass-btn w-9 h-9 rounded-full flex items-center justify-center"
-            aria-label={strings.settings}
-            title={strings.settings}
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
+            data-testid="hud-pause-settings-btn"
             onClick={(e) => {
               e.currentTarget.blur();
               audioEngine.playUiClick();
               onOpenPause();
             }}
             className="cozy-brass-btn w-9 h-9 rounded-full flex items-center justify-center"
-            aria-label={strings.pause}
-            title={`${strings.pause} [Esc]`}
+            aria-label={`${strings.pause} · ${strings.settings}`}
+            title={`${strings.pause} · ${strings.settings} [Esc]`}
           >
-            <Pause className="w-4 h-4" />
+            <Settings className="w-4 h-4" />
           </button>
 
           <button

@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
   buildTransitionSignpost,
@@ -304,44 +305,28 @@ export async function createAbandonedParkRegion(
   pondWater.position.set(240, getAbandonedParkTerrainHeight(240, -225) + 0.55, -225);
   root.add(pondWater);
 
-  // 7. Instanced Lindens, Lilac Bushes & Wrought-Iron Globe Lanterns
-  let seed = 6067;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const treeCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < 220; i++) {
-    const tx = 70 + rand() * 318;
-    const tz = -440 + rand() * 280;
-    if (Math.abs(tx - 225) < 10 || Math.abs(tz + 290) < 10) continue;
-    if (Math.hypot(tx - 225, tz + 290) < 22 || Math.hypot(tx - 175, tz + 255) < 14 || Math.hypot(tx - 290, tz + 320) < 16 || Math.hypot(tx - 165, tz + 365) < 16 || Math.hypot(tx - 240, tz + 225) < 15) continue;
-    treeCoords.push([tx, getAbandonedParkTerrainHeight(tx, tz), tz]);
-    if (treeCoords.length >= 110) break;
-  }
+  // 7. Realistic Overgrown Park Trees, Wild Bushes, Meadow Tufts & Swaying Grass (`/valley/forest.webp`)
   const dummy = new THREE.Object3D();
-  const trunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.18, 0.26, 3.6, 6),
-    new THREE.MeshStandardMaterial({ color: 0x4c4036, roughness: 0.92 }),
-    treeCoords.length
-  );
-  const canopyInst = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(2.2, 0),
-    new THREE.MeshStandardMaterial({ color: 0x5c7552, roughness: 0.88 }),
-    treeCoords.length
-  );
-  treeCoords.forEach(([tx, ty, tz], idx) => {
-    const s = 0.85 + (idx % 4) * 0.14;
-    dummy.position.set(tx, ty + 1.8 * s, tz);
-    dummy.scale.set(s, s, s);
-    dummy.rotation.set(0, idx * 0.6, 0);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-    dummy.position.set(tx, ty + 4.3 * s, tz);
-    dummy.updateMatrix();
-    canopyInst.setMatrixAt(idx, dummy.matrix);
+  const parkFoliage = populateRegionValleyFoliage(root, {
+    bounds: ABANDONED_PARK_BOUNDS,
+    getTerrainHeight: getAbandonedParkTerrainHeight,
+    seed: 6067,
+    treesPerVariant: 195,
+    bushCount: 480,
+    tuftCount: 840,
+    grassClusters: 4000,
+    stoneCount: 150,
+    treeScaleRange: [8.0, 16.5],
+    bushTintHex: 0xc5c5a3,
+    isBlocked: (x, z, kind) => {
+      if (Math.abs(x - 225) < (kind === 'tree' ? 10 : 5.5) || Math.abs(z + 290) < (kind === 'tree' ? 10 : 5.5)) return true;
+      const r = kind === 'tree' ? 16 : 10;
+      if (Math.hypot(x - 225, z + 290) < (kind === 'tree' ? 22 : 16)) return true; // Carousel plaza
+      if (Math.hypot(x - 175, z + 255) < r || Math.hypot(x - 290, z + 320) < r || Math.hypot(x - 165, z + 365) < r) return true;
+      if (Math.hypot(x - 240, z + 225) < 15 || Math.hypot(x - 240, z + 172) < 12) return true; // Pond & rotunda
+      return false;
+    },
   });
-  root.add(trunkInst, canopyInst);
 
   // Park Globe Lanterns along alleys
   const lanternCoords: Array<[number, number]> = [
@@ -606,6 +591,7 @@ export async function createAbandonedParkRegion(
       return items;
     },
     update(dt, elapsed, uCtx) {
+      parkFoliage.update(elapsed);
       const collected = uCtx.world.regions.R06_ABANDONED_PARK.discoveredCollections.col_park_reels ?? [];
       const lit = uCtx.world.consequences.includes('park_lights_restored');
 

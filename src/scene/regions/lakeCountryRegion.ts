@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
   buildTransitionSignpost,
@@ -545,38 +546,24 @@ export async function createLakeCountryRegion(
     [465, 38, 14],
   ] as const;
 
-  for (let i = 0; i < 240; i++) {
-    const tx = 68 + rand() * 458;
-    const tz = -152 + rand() * 402;
-    const ty = getLakeCountryTerrainHeight(tx, tz);
-    if (ty < 0.65) continue;
-    if (keepClear.some(([cx, cz, r]) => Math.hypot(tx - cx, tz - cz) < r)) continue;
-    treeCoords.push([tx, ty, tz]);
-    if (treeCoords.length >= 135) break;
-  }
-
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.6, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3f31, roughness: 0.94 });
-  const canopyGeo = new THREE.ConeGeometry(1.9, 5.2, 7);
-  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x35593b, roughness: 0.88 });
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
-  const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCoords.length);
   const dummy = new THREE.Object3D();
-
-  treeCoords.forEach(([tx, ty, tz], idx) => {
-    const s = 0.85 + (idx % 5) * 0.12;
-    dummy.position.set(tx, ty + 1.8 * s, tz);
-    dummy.scale.set(s, s, s);
-    dummy.rotation.set(0, idx * 0.7, 0);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tx, ty + 4.9 * s, tz);
-    dummy.updateMatrix();
-    canopyInst.setMatrixAt(idx, dummy.matrix);
-    if (idx % 3 === 0) circleColliders.push({ x: tx, z: tz, r: 0.45 * s });
+  const lakeFoliage = populateRegionValleyFoliage(root, {
+    bounds: LAKE_COUNTRY_BOUNDS,
+    getTerrainHeight: getLakeCountryTerrainHeight,
+    seed: 4049,
+    treesPerVariant: 185,
+    bushCount: 400,
+    tuftCount: 780,
+    grassClusters: 4000,
+    stoneCount: 160,
+    treeScaleRange: [7.5, 16.0],
+    minTreeY: 0.75,
+    minGrassY: 0.45,
+    isBlocked: (x, z, kind) => {
+      const mul = kind === 'tree' ? 1.0 : 0.6;
+      return keepClear.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * mul);
+    },
   });
-  root.add(trunkInst, canopyInst);
 
   // Shoreline Reeds InstancedMesh
   const reedCoords: Array<[number, number, number]> = [];
@@ -1103,6 +1090,7 @@ export async function createLakeCountryRegion(
       return items;
     },
     update(dt, elapsed, uCtx) {
+      lakeFoliage.update(elapsed);
       currentSeason = uCtx.world.time.season;
       const collected = uCtx.world.regions.R04_LAKE_COUNTRY.discoveredCollections.col_lake_relics ?? [];
 

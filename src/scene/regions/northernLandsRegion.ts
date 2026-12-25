@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
   buildTransitionSignpost,
@@ -245,44 +246,32 @@ export async function createNorthernLandsRegion(
   }
   root.add(stoneInst);
 
-  // 6. Instanced Alpine Krummholz Pines & Granite Boulders
-  let seed = 7079;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const pineCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < 200; i++) {
-    const px = -168 + rand() * 415;
-    const pz = -720 + rand() * 208;
-    const py = getNorthernLandsTerrainHeight(px, pz);
-    if (py > 62) continue; // Above timberline
-    if (Math.hypot(px - 45, pz + 690) < 22 || Math.hypot(px - 112, pz + 740) < 18 || Math.hypot(px - 165, pz + 610) < 16) continue;
-    pineCoords.push([px, py, pz]);
-    if (pineCoords.length >= 90) break;
-  }
-  const trunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.15, 0.24, 2.8, 6),
-    new THREE.MeshStandardMaterial({ color: 0x4b3f35, roughness: 0.94 }),
-    Math.max(1, pineCoords.length)
-  );
-  const canopyInst = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(1.55, 3.9, 7),
-    new THREE.MeshStandardMaterial({ color: 0x2f4d3b, roughness: 0.9 }),
-    Math.max(1, pineCoords.length)
-  );
-  pineCoords.forEach(([px, py, pz], idx) => {
-    const s = 0.75 + (idx % 4) * 0.14;
-    dummy.position.set(px, py + 1.4 * s, pz);
-    dummy.scale.set(s, s, s);
-    dummy.rotation.set(0, idx * 0.7, 0);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-    dummy.position.set(px, py + 3.6 * s, pz);
-    dummy.updateMatrix();
-    canopyInst.setMatrixAt(idx, dummy.matrix);
+  // 6. Realistic Sub-Alpine Pines, Mountain Scrub Bushes & Alpine Moss Grass below the glacial snowline
+  const northFoliage = populateRegionValleyFoliage(root, {
+    bounds: NORTHERN_LANDS_BOUNDS,
+    getTerrainHeight: getNorthernLandsTerrainHeight,
+    seed: 7079,
+    treesPerVariant: 130,
+    bushCount: 280,
+    tuftCount: 520,
+    grassClusters: 2800,
+    stoneCount: 220,
+    treeScaleRange: [6.0, 12.0],
+    treeTintHex: 0x7b9491,
+    bushTintHex: 0xb0b8a8,
+    maxTreeY: 61,
+    maxGrassY: 68,
+    grassHue: 0.24,
+    isBlocked: (x, z, kind) => {
+      const r = kind === 'tree' ? 20 : 12;
+      if (Math.hypot(x - 45, z + 690) < r) return true; // Observatory plateau
+      if (Math.hypot(x - 112, z + 740) < r) return true; // Borehole Shaft #4
+      if (Math.hypot(x - 165, z + 610) < (kind === 'tree' ? 18 : 13)) return true; // Stone circle
+      if (Math.hypot(x + 42, z + 835) < 22) return true; // Cold Source glacier
+      if (Math.hypot(x + 65, z + 506) < 12 || Math.hypot(x - 230, z + 506) < 12) return true;
+      return false;
+    },
   });
-  root.add(trunkInst, canopyInst);
 
   // 7. Transition Signposts (R03 Forest southwest, R06 Park southeast)
   root.add(buildTransitionSignpost(-65, getNorthernLandsTerrainHeight(-65, -506), -506, Math.PI, 0x9ce3b4));
@@ -513,6 +502,7 @@ export async function createNorthernLandsRegion(
       return items;
     },
     update(dt, elapsed, uCtx) {
+      northFoliage.update(elapsed);
       const collected = uCtx.world.regions.R07_NORTHERN_LANDS.discoveredCollections.col_horizon4_cores ?? [];
       const shaftOpen = uCtx.world.consequences.includes('shaft_4_opened');
       shaftMouthMat.emissiveIntensity = shaftOpen ? 1.1 + Math.sin(elapsed * 2.5) * 0.25 : 0.12;

@@ -4,6 +4,7 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
   buildTransitionSignpost,
@@ -382,44 +383,26 @@ export async function createOldHighwayRegion(
   root.add(poleInst);
 
   // Sparse wind-bent pines & sea-buckthorn bushes off the highway
-  let seed = 5059;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const treeCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < 200; i++) {
-    const tx = -205 + rand() * 430;
-    const tz = 72 + rand() * 320;
-    const rc = smoothstep(220, 400, tz) * 4;
-    if (Math.abs(tx - rc) < 16) continue;
-    if (Math.hypot(tx - 26, tz - 215) < 16 || Math.hypot(tx + 45, tz - 245) < 18 || Math.hypot(tx + 18, tz - 195) < 16) continue;
-    if (Math.hypot(tx + 135, tz - 168) < 14 || Math.hypot(tx - 145, tz - 256) < 14) continue;
-    treeCoords.push([tx, getOldHighwayTerrainHeight(tx, tz), tz]);
-    if (treeCoords.length >= 105) break;
-  }
-  const trunkInst = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.16, 0.25, 3.4, 6),
-    poleMat,
-    treeCoords.length
-  );
-  const canopyInst = new THREE.InstancedMesh(
-    new THREE.ConeGeometry(1.75, 4.8, 7),
-    new THREE.MeshStandardMaterial({ color: 0x455a3b, roughness: 0.9 }),
-    treeCoords.length
-  );
-  treeCoords.forEach(([tx, ty, tz], idx) => {
-    const s = 0.8 + (idx % 5) * 0.12;
-    dummy.position.set(tx, ty + 1.65 * s, tz);
-    dummy.rotation.set(0, idx * 0.8, 0);
-    dummy.scale.set(s, s, s);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-    dummy.position.set(tx, ty + 4.4 * s, tz);
-    dummy.updateMatrix();
-    canopyInst.setMatrixAt(idx, dummy.matrix);
+  // Realistic roadside pine forest, bracken bushes & swaying meadow grass (`/valley/forest.webp`)
+  const highwayFoliage = populateRegionValleyFoliage(root, {
+    bounds: OLD_HIGHWAY_BOUNDS,
+    getTerrainHeight: getOldHighwayTerrainHeight,
+    seed: 5059,
+    treesPerVariant: 190,
+    bushCount: 400,
+    tuftCount: 780,
+    grassClusters: 3900,
+    stoneCount: 160,
+    treeScaleRange: [8.0, 16.5],
+    isBlocked: (x, z, kind) => {
+      const rc = smoothstep(220, 400, z) * 4;
+      if (Math.abs(x - rc) < (kind === 'tree' ? 15 : 8.5)) return true; // Paved highway
+      const r = kind === 'tree' ? 17 : 10;
+      if (Math.hypot(x - 26, z - 215) < r || Math.hypot(x + 45, z - 245) < r + 2 || Math.hypot(x + 18, z - 195) < r) return true;
+      if (Math.hypot(x + 135, z - 168) < 13 || Math.hypot(x - 145, z - 256) < 13 || Math.hypot(x, z - 64) < 12) return true;
+      return false;
+    },
   });
-  root.add(trunkInst, canopyInst);
 
   // 4. Three Active Transition Signposts (R01 North, R02 Northwest, R04 East)
   root.add(buildTransitionSignpost(0, getOldHighwayTerrainHeight(0, 64), 64, 0, 0xffe49e));
@@ -647,6 +630,7 @@ export async function createOldHighwayRegion(
       return items;
     },
     update(dt, elapsed, uCtx) {
+      highwayFoliage.update(elapsed);
       const collected = uCtx.world.regions.R05_OLD_HIGHWAY.discoveredCollections.col_highway_stamps ?? [];
       const is1700Window = uCtx.world.time.minuteOfDay >= 990 && uCtx.world.time.minuteOfDay <= 1080;
 
