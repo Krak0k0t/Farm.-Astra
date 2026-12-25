@@ -4,6 +4,16 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { getVillageCommunityState } from '../../world/verticalSlicesEngine';
+import {
+  applyInstanceColorJitter,
+  createFbmRockGeometry,
+  createProceduralForgeStation,
+  createProceduralMarketWell,
+  createProceduralTimberBuilding,
+  createProceduralVillageBelfry,
+  getProceduralMaterialPack,
+} from '../procedural3d';
 import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
@@ -151,104 +161,23 @@ function buildTimberHouse(
   groundY: number,
   windowMats: THREE.MeshStandardMaterial[]
 ): THREE.Group {
-  const g = new THREE.Group();
+  const g = createProceduralTimberBuilding(
+    {
+      w: spec.w,
+      h: spec.h,
+      d: spec.d,
+      wallHex: spec.wallHex,
+      roofHex: spec.roofHex,
+      trimHex: spec.trimHex,
+      windowHex: spec.warmWindowHex,
+      style: 'village_timber',
+      hasChimney: spec.hasChimney,
+      hasPorch: spec.hasPorch,
+    },
+    windowMats
+  );
   g.position.set(spec.x, groundY, spec.z);
   g.rotation.y = spec.yaw;
-
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6c6b66, roughness: 0.94 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: spec.wallHex, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: spec.roofHex, roughness: 0.82 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: spec.trimHex, roughness: 0.86 });
-  const winMat = new THREE.MeshStandardMaterial({
-    color: spec.warmWindowHex,
-    emissive: new THREE.Color(spec.warmWindowHex),
-    emissiveIntensity: 0.95,
-    roughness: 0.25,
-  });
-  windowMats.push(winMat);
-
-  // Stone foundation plinth (extends deep into sloped terrace so zero corners float!)
-  const found = new THREE.Mesh(new THREE.BoxGeometry(spec.w + 0.5, 2.6, spec.d + 0.5), stoneMat);
-  found.position.y = -0.8;
-  found.receiveShadow = true;
-  g.add(found);
-
-  // Main log/plaster body
-  const body = new THREE.Mesh(new THREE.BoxGeometry(spec.w, spec.h, spec.d), wallMat);
-  body.position.y = 0.5 + spec.h * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  // Corner timber pilasters
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.26, spec.h + 0.1, 0.26), trimMat);
-      pilaster.position.set(sx * (spec.w * 0.5), 0.5 + spec.h * 0.5, sz * (spec.d * 0.5));
-      g.add(pilaster);
-    }
-  }
-
-  // Pitched gable roof (2 slanted roof slopes + gable triangles via extruded prism)
-  const roofPeak = spec.h * 0.58;
-  const slopeLen = Math.hypot(spec.w * 0.58, roofPeak);
-  const slopeAngle = Math.atan2(roofPeak, spec.w * 0.58);
-  for (const side of [-1, 1]) {
-    const slope = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.22, spec.d + 1.1), roofMat);
-    slope.position.set(
-      side * (spec.w * 0.29),
-      0.5 + spec.h + roofPeak * 0.5,
-      0
-    );
-    slope.rotation.z = -side * slopeAngle;
-    slope.castShadow = true;
-    slope.receiveShadow = true;
-    g.add(slope);
-  }
-  const gableGeo = new THREE.ConeGeometry(spec.w * 0.52, roofPeak, 4);
-  const gable = new THREE.Mesh(gableGeo, wallMat);
-  gable.rotation.y = Math.PI / 4;
-  gable.scale.set(1.0, 1.0, (spec.d * 0.96) / (spec.w * 0.72));
-  gable.position.y = 0.5 + spec.h + roofPeak * 0.5;
-  g.add(gable);
-
-  // Glowing front & side windows with carved frames
-  for (const wx of [-spec.w * 0.27, spec.w * 0.27]) {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.24, 0.16), trimMat);
-    frame.position.set(wx, 0.5 + spec.h * 0.54, spec.d * 0.5 + 0.04);
-    g.add(frame);
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.98, 0.2), winMat);
-    pane.position.set(wx, 0.5 + spec.h * 0.54, spec.d * 0.5 + 0.06);
-    g.add(pane);
-  }
-
-  // Timber door
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.2, 0.18), trimMat);
-  door.position.set(0, 1.6, spec.d * 0.5 + 0.05);
-  g.add(door);
-
-  if (spec.hasPorch) {
-    const porchDeck = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.65, 0.26, 2.0), trimMat);
-    porchDeck.position.set(0, 0.45, spec.d * 0.5 + 1.0);
-    g.add(porchDeck);
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.68, 0.16, 2.2), roofMat);
-    canopy.position.set(0, 0.5 + spec.h * 0.74, spec.d * 0.5 + 1.05);
-    canopy.rotation.x = 0.16;
-    g.add(canopy);
-    for (const px of [-spec.w * 0.28, spec.w * 0.28]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, spec.h * 0.7, 6), trimMat);
-      post.position.set(px, 0.5 + spec.h * 0.36, spec.d * 0.5 + 1.88);
-      g.add(post);
-    }
-  }
-
-  if (spec.hasChimney) {
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, roofPeak + 1.6, 0.9), stoneMat);
-    chimney.position.set(spec.w * 0.26, 0.5 + spec.h + roofPeak * 0.65, -spec.d * 0.18);
-    chimney.castShadow = true;
-    g.add(chimney);
-  }
-
   return g;
 }
 
@@ -420,37 +349,18 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     collidersCircle.push({ x: st.x, z: st.z, r: 1.9 });
   }
 
-  // Market Well (-180, 10)
-  const wellGroup = new THREE.Group();
-  wellGroup.position.set(-180, marketY, 10);
-  const wellRim = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.28, 1.05, 12), stoneMat);
-  wellRim.position.y = 0.52;
-  wellRim.castShadow = true;
-  wellGroup.add(wellRim);
-  const wellRoof = new THREE.Mesh(
-    new THREE.ConeGeometry(1.6, 1.15, 4),
-    new THREE.MeshStandardMaterial({ color: 0x6b4530, roughness: 0.85 })
-  );
-  wellRoof.position.y = 3.1;
-  wellRoof.rotation.y = Math.PI / 4;
-  wellGroup.add(wellRoof);
-  for (const sx of [-0.92, 0.92]) {
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.4, 6), woodMat);
-    pillar.position.set(sx, 1.65, 0);
-    wellGroup.add(pillar);
-  }
-  rootGroup.add(wellGroup);
-  collidersCircle.push({ x: -180, z: 10, r: 1.5 });
+  // Market Well (-180, 10) — Strict 3-Tier Procedural Stone Well, Warm Loaf & Square Tea Table (Slice C Hub!)
+  const pbr = getProceduralMaterialPack();
+  const wellRig = createProceduralMarketWell();
+  wellRig.group.position.set(-180, marketY, 10);
+  rootGroup.add(wellRig.group);
+  collidersCircle.push({ x: -180, z: 10, r: 1.6 });
 
-  // 5. Marfa's Forge outdoor anvil, glowing hearth & secret bell-casting pit (-146, 54)
+  // 5. Marfa's Forge outdoor anvil, oak stump, glowing brazier & bronze bell mold (-146, 54)
   const forgeY = getOldVillageTerrainHeight(-146, 54);
-  const anvil = new THREE.Mesh(
-    new THREE.BoxGeometry(1.05, 0.78, 0.55),
-    new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.45, metalness: 0.75 })
-  );
-  anvil.position.set(-146, forgeY + 0.39, 54);
-  anvil.castShadow = true;
-  rootGroup.add(anvil);
+  const forgeStation = createProceduralForgeStation();
+  forgeStation.position.set(-146, forgeY, 54);
+  rootGroup.add(forgeStation);
 
   const forgeGlow = new THREE.PointLight(0xff7b28, 3.2, 16);
   forgeGlow.position.set(-149, forgeY + 1.8, 56.5);
@@ -459,10 +369,7 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
 
   // Bell casting pit behind Forge (-156, 70) — Hidden POI
   const pitY = getOldVillageTerrainHeight(-156, 70);
-  const pitRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.55, 0.32, 8, 16),
-    new THREE.MeshStandardMaterial({ color: 0x5c4f44, roughness: 0.95 })
-  );
+  const pitRing = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.32, 8, 18), pbr.darkBasalt);
   pitRing.rotation.x = Math.PI / 2;
   pitRing.position.set(-156, pitY + 0.14, 70);
   rootGroup.add(pitRing);
@@ -486,47 +393,20 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     banners.push(cloth);
   }
 
-  // 7. Hilltop Village Belfry & 11 Stone Cenotaphs (-295, -72) — Iconic Berezhki Silhouette!
+  // 7. Hilltop Village Belfry & 11 FBM Stone Cenotaphs (-295, -72) — Iconic Berezhki Silhouette!
   const belfryY = getOldVillageTerrainHeight(-295, -72);
-  const belfryGroup = new THREE.Group();
-  belfryGroup.position.set(-295, belfryY, -72);
-
-  const belfryBase = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.6, 5.6), stoneMat);
-  belfryBase.position.y = 0.6;
-  belfryBase.castShadow = true;
-  belfryGroup.add(belfryBase);
-
-  for (const sx of [-2.1, 2.1]) {
-    for (const sz of [-2.1, 2.1]) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.6, 0.45), woodMat);
-      col.position.set(sx, 6.2, sz);
-      col.castShadow = true;
-      belfryGroup.add(col);
-    }
-  }
-  const spire = new THREE.Mesh(
-    new THREE.ConeGeometry(4.2, 4.6, 4),
-    new THREE.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.78 })
-  );
-  spire.rotation.y = Math.PI / 4;
-  spire.position.y = 12.1;
-  spire.castShadow = true;
-  belfryGroup.add(spire);
-
-  // Bronze bell (visible once `belfry_rings_at_noon` consequence is achieved; empty beam otherwise!)
-  const bronzeBell = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.42, 0.92, 1.35, 14),
-    new THREE.MeshStandardMaterial({ color: 0xc59a47, roughness: 0.35, metalness: 0.8 })
-  );
-  bronzeBell.position.y = 8.4;
-  bronzeBell.visible = ctx.world.consequences.includes('belfry_rings_at_noon');
-  belfryGroup.add(bronzeBell);
-  rootGroup.add(belfryGroup);
+  const belfryRig = createProceduralVillageBelfry();
+  belfryRig.group.position.set(-295, belfryY, -72);
+  const bronzeBell = belfryRig.bellPivot;
+  bronzeBell.visible =
+    ctx.world.consequences.includes('belfry_rings_at_noon') ||
+    getVillageCommunityState(ctx.world).bellMountedOnBelfry;
+  rootGroup.add(belfryRig.group);
   collidersBox.push({ minX: -298.5, maxX: -291.5, minZ: -75.5, maxZ: -68.5 });
 
-  // 11 Stone Cenotaphs (memorial to the Eleven of Oct 17, 1994) in a crescent east of the Belfry
-  const cenotaphGeo = new THREE.BoxGeometry(0.46, 1.45, 0.34);
-  const cenotaphInst = new THREE.InstancedMesh(cenotaphGeo, stoneMat, 11);
+  // 11 Weathered FBM-Sculpted Stone Cenotaphs with per-instance color variation
+  const cenotaphGeo = createFbmRockGeometry(0.45, 2, 2294, [0.72, 1.85, 0.56], 0.18);
+  const cenotaphInst = new THREE.InstancedMesh(cenotaphGeo, pbr.carvedStone, 11);
   const dummy = new THREE.Object3D();
   for (let k = 0; k < 11; k++) {
     const ang = -0.9 + (k / 10) * 1.8;
@@ -540,8 +420,20 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     cenotaphInst.setMatrixAt(k, dummy.matrix);
   }
   cenotaphInst.instanceMatrix.needsUpdate = true;
+  applyInstanceColorJitter(cenotaphInst, 11, 0xa8aba3, 2295, 0.02, 0.06, 0.14);
   cenotaphInst.castShadow = true;
   rootGroup.add(cenotaphInst);
+
+  // Consequence Visual Token at Cenotaphs (warm ribbons / Vera's extra loaf & fox trail after Slice C!)
+  const cenotaphTributeGroup = new THREE.Group();
+  const tribY = getOldVillageTerrainHeight(-276.5, -72);
+  const tributeLantern = new THREE.Mesh(createFbmRockGeometry(0.18, 1, 2299, [1, 1.25, 1]), pbr.glowingAmber);
+  tributeLantern.position.set(-276.5, tribY + 0.35, -72);
+  const tributeLoaf = new THREE.Mesh(createFbmRockGeometry(0.24, 2, 2300, [1.2, 0.55, 0.95]), pbr.timber);
+  tributeLoaf.position.set(-276.1, tribY + 0.22, -71.2);
+  cenotaphTributeGroup.add(tributeLantern, tributeLoaf);
+  cenotaphTributeGroup.visible = false;
+  rootGroup.add(cenotaphTributeGroup);
 
   // 8. Timber stairs climbing from Lower Terrace (-236, -26) to Upper Terrace (-262, -40)
   for (let step = 0; step < 12; step++) {
@@ -838,7 +730,39 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
     },
     getInteractables(world) {
       const collected = world.regions.R02_OLD_VILLAGE.discoveredCollections.col_1994_letters ?? [];
-      const items: RegionInteractable[] = [];
+      const village = getVillageCommunityState(world);
+      const items: RegionInteractable[] = [
+        {
+          id: 'poi_village_square_scene',
+          kind: 'poi',
+          labelRu:
+            village.stage === 'gathering'
+              ? 'Рыночный колодец · Спор Веры, Игната и Марфы'
+              : 'Рыночный колодец Бережков',
+          labelEn:
+            village.stage === 'gathering'
+              ? 'Market Well · Vera, Ignat & Marfa'
+              : 'Berezhki Market Well',
+          x: -180,
+          y: marketY,
+          z: 10,
+          radius: 4.5,
+        },
+        {
+          id: 'poi_forge_bell_strike',
+          kind: 'poi',
+          labelRu: village.bellMountedOnBelfry
+            ? 'Наковальня Марфы (колокол поднят на звонницу ★)'
+            : 'Наковальня Марфы · Испытать бронзовый колокол',
+          labelEn: village.bellMountedOnBelfry
+            ? 'Marfa’s Anvil (Bell Mounted on Belfry ★)'
+            : 'Marfa’s Anvil · Strike Bronze Bell',
+          x: -146,
+          y: forgeY,
+          z: 54,
+          radius: 4.2,
+        },
+      ];
       for (const st of staticInteractables) {
         if (st.collectionItemId && collected.includes(st.collectionItemId)) continue;
         items.push(st);
@@ -887,10 +811,19 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
       }
       lanternGlowMat.emissiveIntensity = 0.8 + atmo.warmLanternStrength * 0.9;
 
-      // Show bronze bell dynamically if consequence unlocked!
-      bronzeBell.visible = uCtx.world.consequences.includes('belfry_rings_at_noon');
+      // Slice C (Living Community): Synchronize visible world consequences at the Well, Belfry, and Cenotaphs!
+      const villageSlice = getVillageCommunityState(uCtx.world);
+      wellRig.squareTeaTable.visible = villageSlice.resolutionPath === 'shared_tea';
+      wellRig.warmLoafPlatter.visible =
+        villageSlice.stage === 'gathering' || villageSlice.resolutionPath === 'shared_tea';
+      cenotaphTributeGroup.visible =
+        villageSlice.resolutionPath === 'ignat_empathy' || villageSlice.resolutionPath === 'quiet_observer';
+
+      // Show & gently swing cast bronze bell dynamically once restored!
+      bronzeBell.visible =
+        villageSlice.bellMountedOnBelfry || uCtx.world.consequences.includes('belfry_rings_at_noon');
       if (bronzeBell.visible) {
-        bronzeBell.rotation.z = Math.sin(elapsed * 1.4) * 0.06;
+        bronzeBell.rotation.z = Math.sin(elapsed * 1.45) * 0.11;
       }
 
       // Gentle breeze on Zoya's indigo banners & chimney smoke rise
@@ -919,26 +852,58 @@ export async function createOldVillageRegion(ctx: RegionLoadContext): Promise<Pl
         }
       }
 
-      // REAL EXECUTED AUTONOMOUS NPC SCHEDULES (walking smoothly between forge, bakery, market, archive!)
+      // REAL EXECUTED AUTONOMOUS NPC SCHEDULES + Live Slice C Gathering Choreography around Market Well!
+      const activeSpeakerIdx = Math.floor(elapsed / 3.4) % 3;
+      const gatheringCoords: Partial<Record<string, [number, number, number]>> = {
+        vera_sinitsyna: [-182.2, 11.4, 0],
+        ignat_gromov: [-177.8, 11.6, 1],
+        marfa_kovalchuk: [-180.2, 13.0, 2],
+      };
+
       for (let i = 0; i < actors.length; i++) {
         const actor = actors[i];
         const slot = resolveNpcScheduleSlot(actor.npcId, uCtx.world.time, uCtx.world.weather);
-        const inVillage = slot.regionId === 'R02_OLD_VILLAGE';
+        const gatheringSpot =
+          villageSlice.stage === 'gathering' ? gatheringCoords[actor.npcId] : undefined;
+        const waitingAtForge =
+          actor.npcId === 'marfa_kovalchuk' &&
+          villageSlice.resolutionPath === 'marfa_bell' &&
+          !villageSlice.bellMountedOnBelfry;
+        const inVillage = Boolean(gatheringSpot) || waitingAtForge || slot.regionId === 'R02_OLD_VILLAGE';
         actor.rig.group.visible = inVillage;
         if (!inVillage) continue;
-        // Slight personal offset so NPCs sharing Market Square or Bakery never stack on one point
-        const offsetX = Math.cos(i * 1.7) * 2.4;
-        const offsetZ = Math.sin(i * 1.7) * 2.4;
+
+        let targetX = slot.position.x + Math.cos(i * 1.7) * 2.4;
+        let targetZ = slot.position.z + Math.sin(i * 1.7) * 2.4;
+        let lookX = uCtx.playerX;
+        let lookZ = uCtx.playerZ;
+        let isSpeaking = uCtx.speakingNpcId === actor.npcId;
+
+        if (gatheringSpot) {
+          targetX = gatheringSpot[0];
+          targetZ = gatheringSpot[1];
+          // Face each other around the well unless player steps very close
+          const playerNearWell = Math.hypot(uCtx.playerX + 180, uCtx.playerZ - 10) < 5.5;
+          if (!playerNearWell) {
+            lookX = -180;
+            lookZ = 10.6;
+          }
+          isSpeaking = isSpeaking || activeSpeakerIdx === gatheringSpot[2];
+        } else if (waitingAtForge) {
+          targetX = -147.8;
+          targetZ = 53.5;
+        }
+
         stepRegionNpcActor(
           actor,
-          slot.position.x + offsetX,
-          slot.position.z + offsetZ,
+          targetX,
+          targetZ,
           getOldVillageTerrainHeight,
           dt,
           elapsed,
-          uCtx.playerX,
-          uCtx.playerZ,
-          uCtx.speakingNpcId === actor.npcId
+          lookX,
+          lookZ,
+          isSpeaking
         );
       }
       inspectedCount = Math.max(inspectedCount, collected.length);
