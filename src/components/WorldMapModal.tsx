@@ -35,14 +35,15 @@ const MIN_MAP_H = 340;
 function getDefaultMapLayout(): WorldMapLayout {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-  const width = Math.min(960, Math.max(MIN_MAP_W, vw - 48));
-  const height = Math.min(620, Math.max(MIN_MAP_H, vh - 64));
+  // Task 14G: Balanced non-intrusive default (~32% of 1280x720) anchored cleanly away from top-left HUD & minimap
+  const width = Math.min(680, Math.max(MIN_MAP_W, Math.round(vw * 0.54)));
+  const height = Math.min(440, Math.max(MIN_MAP_H, Math.round(vh * 0.62)));
   return {
-    x: Math.max(8, Math.round((vw - width) / 2)),
-    y: Math.max(8, Math.round((vh - height) / 2)),
+    x: Math.max(8, vw - width - 28),
+    y: Math.max(58, Math.round((vh - height) / 2)),
     width,
     height,
-    opacity: 0.94,
+    opacity: 0.88,
   };
 }
 

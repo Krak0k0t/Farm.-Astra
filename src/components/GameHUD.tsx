@@ -206,6 +206,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         <SilkBar
           day={displayedDay}
           dayTitle={dayTitle}
+          currentRegion={currentRegion}
           cozy={cozyValue}
           sweaterRows={sim.sweaterRows}
           composure={composure}

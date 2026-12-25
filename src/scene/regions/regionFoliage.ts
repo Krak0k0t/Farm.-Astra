@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  applyInstanceColorJitter,
+  createFbmRockGeometry,
+  getProceduralMaterialPack,
+} from '../procedural3d';
 
 export interface RegionFoliageOptions {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -204,11 +209,12 @@ export function populateRegionValleyFoliage(
   if (grassField.instanceColor) grassField.instanceColor.needsUpdate = true;
   root.add(grassField);
 
-  // 3. Natural mossy boulders scattered across the region
+  // 3. Natural FBM-sculpted mossy granite boulders with procedural PBR stone texture & per-instance color jitter
+  const pbr = getProceduralMaterialPack();
   const stoneLimit = opts.stoneCount ?? 180;
   const stoneInst = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshStandardMaterial({ color: 0x6f756d, roughness: 0.94 }),
+    createFbmRockGeometry(1.0, 2, opts.seed + 313, [1.18, 0.62, 0.92], 0.16),
+    pbr.carvedStone,
     Math.max(1, stoneLimit)
   );
   let stones = 0;
@@ -218,15 +224,16 @@ export function populateRegionValleyFoliage(
     const y = opts.getTerrainHeight(x, z);
     if (y < minGrassY || y > maxGrassY) continue;
     if (opts.isBlocked(x, z, 'bush')) continue;
-    const s = 0.28 + rnd() * rnd() * 1.15;
+    const s = 0.3 + rnd() * rnd() * 1.2;
     dummy.position.set(x, y - s * 0.12, z);
-    dummy.rotation.set(rnd() * 0.4, rnd() * Math.PI * 2, rnd() * 0.4);
-    dummy.scale.set(s * 1.15, s * 0.58, s * 0.85);
+    dummy.rotation.set(rnd() * 0.35, rnd() * Math.PI * 2, rnd() * 0.35);
+    dummy.scale.set(s * 1.12, s * 0.85, s * 0.94);
     dummy.updateMatrix();
     stoneInst.setMatrixAt(stones++, dummy.matrix);
   }
   stoneInst.count = stones;
   stoneInst.instanceMatrix.needsUpdate = true;
+  applyInstanceColorJitter(stoneInst, stones, 0xa8afa5, opts.seed + 719, 0.03, 0.08, 0.16);
   root.add(stoneInst);
 
   return {

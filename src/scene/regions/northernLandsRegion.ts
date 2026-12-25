@@ -4,6 +4,12 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import {
+  applyInstanceColorJitter,
+  createFbmRockGeometry,
+  createProceduralObservatory,
+  getProceduralMaterialPack,
+} from '../procedural3d';
 import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
@@ -157,41 +163,12 @@ export async function createNorthernLandsRegion(
   terrainMesh.receiveShadow = true;
   root.add(terrainMesh);
 
-  // 2. Horizon-4 Observatory (45, 64, -690) — 1974 stone functionalism + patinated copper dome + radio mast
+  // 2. Horizon-4 Observatory (45, 64, -690) — Strict 3-tier procedural concrete wing, copper Lathe dome, shutter arch & radio dish!
+  const pbrNorth = getProceduralMaterialPack();
+  const concreteMat = pbrNorth.weatheredConcrete;
   const obsY = getNorthernLandsTerrainHeight(45, -690);
-  const obsGroup = new THREE.Group();
+  const obsGroup = createProceduralObservatory();
   obsGroup.position.set(45, obsY, -690);
-
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.92 });
-  const copperMat = new THREE.MeshStandardMaterial({ color: 0x4b8779, roughness: 0.45, metalness: 0.55 });
-  const winMat = new THREE.MeshStandardMaterial({
-    color: 0xffe4a0,
-    emissive: 0xffb347,
-    emissiveIntensity: 0.72,
-    roughness: 0.25,
-  });
-
-  const obsBase = new THREE.Mesh(new THREE.BoxGeometry(12.5, 4.4, 9.5), concreteMat);
-  obsBase.position.y = 2.2;
-  obsBase.castShadow = true;
-  const obsDrum = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.4, 2.8, 16), concreteMat);
-  obsDrum.position.set(0, 5.6, 0);
-  const obsDome = new THREE.Mesh(
-    new THREE.SphereGeometry(4.25, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-    copperMat
-  );
-  obsDome.position.set(0, 7.0, 0);
-  const obsMast = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.14, 9.5, 6),
-    new THREE.MeshStandardMaterial({ color: 0x4d5459, roughness: 0.7 })
-  );
-  obsMast.position.set(5.4, 6.2, -3.2);
-  for (const wx of [-3.6, 0, 3.6]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 0.14), winMat);
-    w.position.set(wx, 2.6, 4.8);
-    obsGroup.add(w);
-  }
-  obsGroup.add(obsBase, obsDrum, obsDome, obsMast);
   root.add(obsGroup);
   boxColliders.push({ minX: 38.2, maxX: 51.8, minZ: -695.2, maxZ: -684.8 });
 
@@ -227,10 +204,9 @@ export async function createNorthernLandsRegion(
   root.add(glacierArch);
   circleColliders.push({ x: -48.5, z: -835, r: 2.2 }, { x: -35.5, z: -835, r: 2.2 });
 
-  // 5. Ancient Boundary Stone Circle (165, 58, -610) — 11 weathered standing stones
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f757a, roughness: 0.94 });
-  const stoneGeo = new THREE.BoxGeometry(0.95, 2.8, 0.65);
-  const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, 11);
+  // 5. Ancient Boundary Stone Circle (165, 58, -610) — 11 weathered FBM standing stones with color variation
+  const stoneGeo = createFbmRockGeometry(0.68, 2, 7711, [0.75, 2.15, 0.58], 0.18);
+  const stoneInst = new THREE.InstancedMesh(stoneGeo, pbrNorth.carvedStone, 11);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2;
@@ -244,6 +220,8 @@ export async function createNorthernLandsRegion(
     stoneInst.setMatrixAt(i, dummy.matrix);
     circleColliders.push({ x: sx, z: sz, r: 0.75 });
   }
+  stoneInst.instanceMatrix.needsUpdate = true;
+  applyInstanceColorJitter(stoneInst, 11, 0x8d959b, 7712, 0.02, 0.06, 0.15);
   root.add(stoneInst);
 
   // 6. Realistic Sub-Alpine Pines, Mountain Scrub Bushes & Alpine Moss Grass below the glacial snowline

@@ -4,6 +4,11 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import {
+  createFbmMonolithGeometry,
+  createProceduralTimberBuilding,
+  getProceduralMaterialPack,
+} from '../procedural3d';
 import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   applyFoxPoseToRig,
@@ -169,52 +174,23 @@ function buildForestLogCabin(
   windowMats: THREE.MeshStandardMaterial[]
 ): THREE.Group {
   const gy = getGreatForestTerrainHeight(x, z);
-  const g = new THREE.Group();
+  const g = createProceduralTimberBuilding(
+    {
+      w,
+      h,
+      d,
+      wallHex,
+      roofHex,
+      trimHex: 0x3f2d1e,
+      windowHex: 0xffd584,
+      style: 'forest_log',
+      hasChimney: true,
+      hasPorch: true,
+    },
+    windowMats
+  );
   g.position.set(x, gy, z);
   g.rotation.y = yaw;
-
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c605b, roughness: 0.96 });
-  const logMat = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.92 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.88 });
-  const winMat = new THREE.MeshStandardMaterial({
-    color: 0xffd584,
-    emissive: new THREE.Color(0xffb84d),
-    emissiveIntensity: 1.1,
-    roughness: 0.25,
-  });
-  windowMats.push(winMat);
-
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 2.8, d + 0.5), stoneMat);
-  plinth.position.y = -1.0;
-  g.add(plinth);
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), logMat);
-  body.position.y = 0.4 + h * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  // Steep mossy northern forest roof
-  const peak = h * 0.65;
-  const slopeLen = Math.hypot(w * 0.6, peak);
-  const angle = Math.atan2(peak, w * 0.6);
-  for (const s of [-1, 1]) {
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.24, d + 1.4), roofMat);
-    roof.position.set(s * w * 0.3, 0.4 + h + peak * 0.5, 0);
-    roof.rotation.z = -s * angle;
-    roof.castShadow = true;
-    g.add(roof);
-  }
-  const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.0, 0.16), winMat);
-  win.position.set(w * 0.24, 0.4 + h * 0.55, d * 0.5 + 0.05);
-  g.add(win);
-  const door = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 2.05, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0x3f2d1e, roughness: 0.9 })
-  );
-  door.position.set(-w * 0.18, 1.45, d * 0.5 + 0.05);
-  g.add(door);
-
   return g;
 }
 
@@ -435,11 +411,11 @@ export async function createGreatForestRegion(ctx: RegionLoadContext): Promise<P
     rootGroup.add(tree);
   }
   const ringStone = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(1.45, 0),
-    new THREE.MeshStandardMaterial({ color: 0x6f7a6c, roughness: 0.94 })
+    createFbmMonolithGeometry(1.35, 3.6, 3305),
+    getProceduralMaterialPack().carvedStone
   );
-  ringStone.scale.set(1.0, 1.5, 0.85);
-  ringStone.position.set(18, birchRingCenterY + 1.1, -365);
+  ringStone.position.set(18, birchRingCenterY + 1.6, -365);
+  ringStone.castShadow = true;
   rootGroup.add(ringStone);
 
   // 6. Luminous Spore Hollow (58, -295) — Bioluminescent mushrooms + floating spore orbs!

@@ -4,6 +4,11 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import {
+  createFbmRockGeometry,
+  createProceduralTimberBuilding,
+  getProceduralMaterialPack,
+} from '../procedural3d';
 import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
@@ -138,42 +143,20 @@ function createHighwayBuilding(
   colliders: RegionColliderBox[]
 ): THREE.Group {
   const y = getOldHighwayTerrainHeight(x, z);
-  const grp = new THREE.Group();
+  const grp = createProceduralTimberBuilding({
+    w,
+    h,
+    d,
+    wallHex: wallColor,
+    roofHex: roofColor,
+    trimHex: 0x453a30,
+    windowHex: 0xffdf99,
+    style: 'highway_roadside',
+    hasChimney: true,
+    hasPorch: true,
+  });
   grp.position.set(x, y, z);
   grp.rotation.y = rotY;
-
-  const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.9 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.85 });
-  const winMat = new THREE.MeshStandardMaterial({
-    color: 0xffdf99,
-    emissive: 0xffa83e,
-    emissiveIntensity: 0.58,
-    roughness: 0.3,
-  });
-
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(w + 0.35, 0.5, d + 0.35),
-    new THREE.MeshStandardMaterial({ color: 0x7a7873, roughness: 0.95 })
-  );
-  plinth.position.y = 0.2;
-  grp.add(plinth);
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-  body.position.y = 0.4 + h * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  grp.add(body);
-
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.42, d + 0.7), roofMat);
-  roof.position.y = 0.4 + h + 0.2;
-  roof.castShadow = true;
-  grp.add(roof);
-
-  for (const sx of [-w * 0.28, w * 0.28]) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.95, 0.1), winMat);
-    win.position.set(sx, 0.4 + h * 0.56, d * 0.5 + 0.03);
-    grp.add(win);
-  }
 
   const radX = (Math.abs(Math.cos(rotY)) * w + Math.abs(Math.sin(rotY)) * d) * 0.5 + 0.35;
   const radZ = (Math.abs(Math.sin(rotY)) * w + Math.abs(Math.cos(rotY)) * d) * 0.5 + 0.35;
@@ -344,13 +327,17 @@ export async function createOldHighwayRegion(
     circleColliders.push({ x: hx, z: hz, r: 0.6 });
   }
 
-  // (E) Southern Pass Landslide & Milepost "0" (4, 17.5, 405)
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x6d6a64, roughness: 0.95 });
+  // (E) Southern Pass Landslide & Milepost "0" (4, 17.5, 405) — FBM-sculpted granite boulders
+  const pbrHwy = getProceduralMaterialPack();
   const screeGroup = new THREE.Group();
   screeGroup.position.set(4, getOldHighwayTerrainHeight(4, 405), 405);
   for (let i = 0; i < 7; i++) {
-    const b = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2 + (i % 3) * 0.9, 0), rockMat);
+    const b = new THREE.Mesh(
+      createFbmRockGeometry(2.1 + (i % 3) * 0.85, 3, 5501 + i, [1.2, 0.85, 1.0]),
+      pbrHwy.darkBasalt
+    );
     b.position.set(-7 + i * 2.4, 1.2 + (i % 2) * 1.1, 2.5 + (i % 3) * 1.2);
+    b.castShadow = true;
     screeGroup.add(b);
   }
   const milepost = new THREE.Mesh(

@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Droplet, Feather, Fish, MessageCircle, Moon, Sprout } from 'lucide-react';
+import { BookOpen, Check, Compass, Droplet, Feather, Fish, MessageCircle, Moon, Sprout } from 'lucide-react';
 import { audioEngine } from '../audio/AudioEngine';
 import { DailyQuotaSummary } from '../game/gameLogic';
 import { GuidancePlan } from '../game/guidance';
 import { DailyQuotaTaskId } from '../game/types';
+import { WORLD_REGISTRY, type RegionId } from '../world';
 
 export interface HUDProps {
   day: number;
   dayTitle: string;
+  currentRegion?: RegionId;
   cozy: number;
   sweaterRows: number;
   composure: number;
@@ -40,6 +42,7 @@ const TASK_ICONS: Record<DailyQuotaTaskId, React.ReactNode> = {
 export const SilkBar: React.FC<HUDProps> = React.memo(({
   day,
   dayTitle,
+  currentRegion = 'R01_QUIET_MEADOW',
   cozy,
   sweaterRows,
   composure,
@@ -197,8 +200,8 @@ export const SilkBar: React.FC<HUDProps> = React.memo(({
         </span>
       </div>
 
-      {/* Sub-step Checklist with Checkmarks (shown in Guide Mode / Hints On) */}
-      {hintsEnabled && (
+      {/* Sub-step Checklist with Checkmarks (shown in R01 Guide Mode; outer regions show clean exploration badge!) */}
+      {hintsEnabled && currentRegion === 'R01_QUIET_MEADOW' && (
         <div
           data-testid="hud-task-substeps"
           className="mt-1 pt-1 border-t border-[#8c6239]/20 grid grid-cols-2 gap-1"
@@ -239,8 +242,21 @@ export const SilkBar: React.FC<HUDProps> = React.memo(({
         </div>
       )}
 
+      {/* Outer-region clean exploration badge */}
+      {currentRegion !== 'R01_QUIET_MEADOW' && (
+        <div
+          data-testid="hud-outer-region-badge"
+          className="mt-1 pt-1 border-t border-[#8c6239]/20 flex items-center gap-1.5 text-[11px] font-hand font-semibold text-[#4a3320]"
+        >
+          <Compass className="w-3 h-3 shrink-0 text-[#7a522d]" />
+          <span className="truncate">
+            {ru ? WORLD_REGISTRY[currentRegion].nameRu : WORLD_REGISTRY[currentRegion].nameEn}
+          </span>
+        </div>
+      )}
+
       {/* Typewriter Quest Line */}
-      {typedText && (
+      {typedText && currentRegion === 'R01_QUIET_MEADOW' && (
         <p className="mt-0.5 font-hand text-[11px] sm:text-xs text-[#4a3425] leading-tight line-clamp-1 sm:line-clamp-2">
           {typedText}
         </p>
