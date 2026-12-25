@@ -17,7 +17,7 @@ import {
   type FoxRig,
   stepFoxAgent,
 } from './foxRig';
-import { mergeRigHierarchyByMaterial } from './geometryUtils';
+import { createMergedLodProxy, mergeRigHierarchyByMaterial } from './geometryUtils';
 
 export function applyScans(tex:ProceduralTextureSet,aniso:number){
   const loader=new T.TextureLoader();
@@ -85,7 +85,7 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
   const birdDummy = new T.Object3D();
   const wingDummy = new T.Object3D();
   birdDummy.add(wingDummy);
-  type LivingFox = { rig: FoxRig; agent: FoxAgentState; pose: FoxPose };
+  type LivingFox = { rig: FoxRig; farProxy: T.Group; agent: FoxAgentState; pose: FoxPose };
   const foxTerritories: ReadonlyArray<[number, number, number, number]> = [
     [-7.5, 11.5, 6.5, 11],
     [18.5, -14.0, 9.0, 29],
@@ -94,12 +94,17 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
   ];
   const foxes: LivingFox[] = foxTerritories.map(([fx, fz, radius, fSeed]) => {
     const rig = createCinematicFoxModel(false);
-    mergeRigHierarchyByMaterial(rig, rig.group);
+    mergeRigHierarchyByMaterial(rig, rig.group, [], {
+      bakeSolidColors: true,
+      excludeMaterials: new Set<T.Material>(rig.furMaterials),
+    });
+    const farProxy = createMergedLodProxy(rig.bodyPivot);
+    rig.group.add(farProxy);
     const agent = createFoxAgent(fx, fz, radius, fSeed);
     rig.group.position.set(agent.x, height(agent.x, agent.z), agent.z);
     rig.group.rotation.y = agent.yaw;
     group.add(rig.group);
-    return { rig, agent, pose: computeFoxPose(agent, 0, hero.x, hero.z) };
+    return { rig, farProxy, agent, pose: computeFoxPose(agent, 0, hero.x, hero.z) };
   });
 
   const isFoxBlocked = (x: number, z: number): boolean => {
@@ -165,12 +170,19 @@ export function livingValley(root:T.Group, hero:T.Vector3, textures:ProceduralTe
       for (let fi = 0; fi < foxes.length; fi++) {
         const f = foxes[fi];
         stepFoxAgent(f.agent, dt, t, hero.x, hero.z, heroSpeed, isFoxBlocked);
-        computeFoxPose(f.agent, t, hero.x, hero.z, f.pose);
         const groundY = height(f.agent.x, f.agent.z);
         f.rig.group.position.set(f.agent.x, groundY, f.agent.z);
         f.rig.group.rotation.y = f.agent.yaw;
-        const sl = computeTerrainSlopeAngles(f.agent.x, f.agent.z, f.agent.yaw, 0.35, slopeScratch);
-        applyFoxPoseToRig(f.rig, f.pose, sl.forwardSlopePitch, sl.lateralRoll, dt);
+        const dx = f.agent.x - hero.x;
+        const dz = f.agent.z - hero.z;
+        const useFar = dx * dx + dz * dz > 16 * 16;
+        f.rig.bodyPivot.visible = !useFar;
+        f.farProxy.visible = useFar;
+        if (!useFar) {
+          computeFoxPose(f.agent, t, hero.x, hero.z, f.pose);
+          const sl = computeTerrainSlopeAngles(f.agent.x, f.agent.z, f.agent.yaw, 0.35, slopeScratch);
+          applyFoxPoseToRig(f.rig, f.pose, sl.forwardSlopePitch, sl.lateralRoll, dt);
+        }
       }
     },
   };

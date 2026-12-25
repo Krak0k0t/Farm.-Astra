@@ -140,7 +140,7 @@ import {
   createYardWateringCanProp,
   GuidanceWorldTarget,
 } from './guidanceVisuals';
-import { mergeRigHierarchyByMaterial, mergeStaticGroupByMaterial } from './geometryUtils';
+import { createMergedLodProxy, mergeRigHierarchyByMaterial, mergeStaticGroupByMaterial } from './geometryUtils';
 
 // Scratch objects outside render loop (Zero-GC)
 const _v1 = new THREE.Vector3();
@@ -3043,7 +3043,8 @@ export function mountSilentFarmScene(
     }
   };
 
-  // Reserve #4 & Proposal #2 (Performance): Merge static building sub-meshes by shared material
+  const staticBakeOpts = { bakeSolidColors: true };
+  // Reserve #4 & Proposal #2 (Performance): Merge static building sub-meshes by shared material + solid vertex colors
   mergeStaticGroupByMaterial(
     farmhouse.group,
     new Set<THREE.Object3D>([
@@ -3051,44 +3052,58 @@ export function mountSilentFarmScene(
       farmhouse.cellarGlowStrip,
       farmhouse.cellarLight,
       farmhouse.chimneyShadowAnom,
-    ])
+    ]),
+    staticBakeOpts
   );
-  mergeStaticGroupByMaterial(milaCottage);
-  mergeStaticGroupByMaterial(pukhlyaHouse);
-  mergeStaticGroupByMaterial(barnGroup);
-  mergeStaticGroupByMaterial(coopGroup);
-  mergeStaticGroupByMaterial(hivesGroup);
-  mergeStaticGroupByMaterial(apiaryRackGroup);
-  mergeStaticGroupByMaterial(busStop);
-  mergeStaticGroupByMaterial(postOfficeGroup);
-  mergeStaticGroupByMaterial(mailboxGroup);
-  mergeStaticGroupByMaterial(stoneCairnGroup);
-  mergeStaticGroupByMaterial(brookBridgeGroup);
+  mergeStaticGroupByMaterial(milaCottage, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(pukhlyaHouse, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(barnGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(coopGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(hivesGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(apiaryRackGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(busStop, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(postOfficeGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(mailboxGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(stoneCairnGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(brookBridgeGroup, new Set(), staticBakeOpts);
   mergeStaticGroupByMaterial(
     pond.group,
-    new Set<THREE.Object3D>([pond.waterMesh, pond.pondEye])
+    new Set<THREE.Object3D>([pond.waterMesh, pond.pondEye]),
+    staticBakeOpts
   );
   mergeStaticGroupByMaterial(
     greenhouse.group,
-    new Set<THREE.Object3D>([greenhouse.bloomGroup])
+    new Set<THREE.Object3D>([greenhouse.bloomGroup]),
+    staticBakeOpts
   );
   mergeStaticGroupByMaterial(
     thirdHouse.group,
-    new Set<THREE.Object3D>([thirdHouse.silhouetteGroup])
+    new Set<THREE.Object3D>([thirdHouse.silhouetteGroup]),
+    staticBakeOpts
   );
-  mergeStaticGroupByMaterial(windmillRig.group, new Set<THREE.Object3D>([windmillRig.bladesPivot]));
+  mergeStaticGroupByMaterial(
+    windmillRig.group,
+    new Set<THREE.Object3D>([windmillRig.bladesPivot]),
+    staticBakeOpts
+  );
   mergeStaticGroupByMaterial(
     stoneWellRig.group,
-    new Set<THREE.Object3D>([stoneWellRig.bucketPivot, stoneWellRig.bellPivot])
+    new Set<THREE.Object3D>([stoneWellRig.bucketPivot, stoneWellRig.bellPivot]),
+    staticBakeOpts
   );
   mergeStaticGroupByMaterial(
     cedarDockRig.group,
-    new Set<THREE.Object3D>([cedarDockRig.skiffPivot, cedarDockRig.bobberLanternPivot])
+    new Set<THREE.Object3D>([cedarDockRig.skiffPivot, cedarDockRig.bobberLanternPivot]),
+    staticBakeOpts
   );
-  mergeStaticGroupByMaterial(watchRidgeRig.group, new Set<THREE.Object3D>([watchRidgeRig.gnomonShadow]));
-  mergeStaticGroupByMaterial(orchardGroup);
-  mergeStaticGroupByMaterial(coopFeeder);
-  mergeStaticGroupByMaterial(yardWateringCan);
+  mergeStaticGroupByMaterial(
+    watchRidgeRig.group,
+    new Set<THREE.Object3D>([watchRidgeRig.gnomonShadow]),
+    staticBakeOpts
+  );
+  mergeStaticGroupByMaterial(orchardGroup, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(coopFeeder, new Set(), staticBakeOpts);
+  mergeStaticGroupByMaterial(yardWateringCan, new Set(), staticBakeOpts);
   mergeRigHierarchyByMaterial(meadowBus, meadowBus.group);
   for (let pi = 0; pi < plotRigs.length; pi++) {
     mergeStaticGroupByMaterial(
@@ -3103,6 +3118,23 @@ export function mountSilentFarmScene(
   mergeRigHierarchyByMaterial(pukhlya, pukhlya.group);
   for (let ci = 0; ci < chickens.length; ci++) {
     mergeRigHierarchyByMaterial(chickens[ci], chickens[ci].group);
+  }
+  // Distant merged LOD proxies for R01 NPCs & chickens (full articulated rig within 11-15m, merged proxy beyond)
+  const r01LodProxies: Array<{
+    root: THREE.Group;
+    hiPivot: THREE.Group;
+    farProxy: THREE.Group;
+    distSq: number;
+  }> = [];
+  const registerLodProxy = (root: THREE.Group, hiPivot: THREE.Group, thresholdMeters: number) => {
+    const farProxy = createMergedLodProxy(hiPivot);
+    root.add(farProxy);
+    r01LodProxies.push({ root, hiPivot, farProxy, distSq: thresholdMeters * thresholdMeters });
+  };
+  registerLodProxy(mila.group, mila.bodyPivot, 13);
+  registerLodProxy(pukhlya.group, pukhlya.bodyPivot, 13);
+  for (let ci = 0; ci < chickens.length; ci++) {
+    registerLodProxy(chickens[ci].group, chickens[ci].bodyPivot, 10.5);
   }
 
   freezeStaticExcept(windmillRig.group, new Set<THREE.Object3D>([windmillRig.bladesPivot]));
@@ -4171,6 +4203,16 @@ export function mountSilentFarmScene(
         });
       } else {
         valley.update(dt, graphicsQuality, isWinterBiome);
+        const camX = camera.position.x;
+        const camZ = camera.position.z;
+        for (let li = 0; li < r01LodProxies.length; li++) {
+          const lp = r01LodProxies[li];
+          const dx = lp.root.position.x - camX;
+          const dz = lp.root.position.z - camZ;
+          const useFar = dx * dx + dz * dz > lp.distSq;
+          lp.hiPivot.visible = !useFar;
+          lp.farProxy.visible = useFar;
+        }
       }
     }
     skyDome.position.set(garr.group.position.x, 0, garr.group.position.z);

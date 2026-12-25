@@ -1,24 +1,72 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+export interface StaticMergeOptions {
+  /** Also merge untextured, non-emissive opaque solid-color meshes by baking material.color into vertex colors. */
+  bakeSolidColors?: boolean;
+  /** Materials whose properties (e.g. color/emissive) are mutated dynamically at runtime and must stay separate. */
+  excludeMaterials?: Set<THREE.Material>;
+}
+
 /**
  * Merges static non-excluded Mesh children inside a group by shared Material instance
+ * (and optionally merges untextured solid-color opaque materials via vertex-color baking)
  * via BufferGeometryUtils.mergeGeometries to cut draw calls cleanly while preserving
  * shadows, transforms, and PBR materials.
  */
 export function mergeStaticGroupByMaterial(
   root: THREE.Group,
-  excludeObjects: Set<THREE.Object3D> = new Set()
+  excludeObjects: Set<THREE.Object3D> = new Set(),
+  options: StaticMergeOptions = {}
 ): THREE.Group {
   root.updateMatrixWorld(true);
   const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const relMatrix = new THREE.Matrix4();
+  const { bakeSolidColors = false, excludeMaterials } = options;
+
+  // Shared baked vertex-color materials (matte vs glossy) created lazily only if needed
+  const bakedMatCache = new Map<string, THREE.MeshStandardMaterial>();
+  const getBakedMaterial = (src: THREE.Material): THREE.MeshStandardMaterial | null => {
+    if (!bakeSolidColors) return null;
+    if (excludeMaterials?.has(src)) return null;
+    if (
+      src.transparent ||
+      src.alphaTest > 0 ||
+      src.side !== THREE.FrontSide ||
+      src.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile
+    ) {
+      return null;
+    }
+    const std = src as THREE.MeshStandardMaterial & { color?: THREE.Color; emissive?: THREE.Color };
+    if (!std.color) return null;
+    if (std.map || std.normalMap || std.roughnessMap || std.metalnessMap || std.alphaMap || std.aoMap || std.emissiveMap) {
+      return null;
+    }
+    if (std.emissive && (std.emissive.r > 0.001 || std.emissive.g > 0.001 || std.emissive.b > 0.001)) {
+      return null;
+    }
+    const rough = typeof std.roughness === 'number' ? std.roughness : 0.85;
+    const metal = typeof std.metalness === 'number' ? std.metalness : 0.0;
+    const roughBin = rough < 0.45 ? 'gloss' : 'matte';
+    const metalBin = metal > 0.35 ? 'metal' : 'dielectric';
+    const key = `${roughBin}:${metalBin}`;
+    let baked = bakedMatCache.get(key);
+    if (!baked) {
+      baked = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: roughBin === 'gloss' ? 0.32 : 0.82,
+        metalness: metalBin === 'metal' ? 0.65 : 0.04,
+      });
+      bakedMatCache.set(key, baked);
+    }
+    return baked;
+  };
 
   const buckets = new Map<
     THREE.Material,
-    { geos: THREE.BufferGeometry[]; castShadow: boolean; receiveShadow: boolean }
+    { geos: THREE.BufferGeometry[]; castShadow: boolean; receiveShadow: boolean; srcMeshes: THREE.Mesh[] }
   >();
-  const toRemove: THREE.Mesh[] = [];
 
   root.traverse((obj) => {
     if (!obj.visible || excludeObjects.has(obj)) return;
@@ -56,22 +104,46 @@ export function mergeStaticGroupByMaterial(
       }
     }
 
+    const bakedMat = getBakedMaterial(mesh.material);
+    const targetMat = bakedMat ?? mesh.material;
+    if (bakedMat) {
+      const srcColor = (mesh.material as THREE.MeshStandardMaterial).color;
+      const cnt = geo.getAttribute('position').count;
+      const existingColor = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+      const arr = new Float32Array(cnt * 3);
+      if (existingColor) {
+        for (let ci = 0; ci < cnt; ci++) {
+          arr[ci * 3] = existingColor.getX(ci) * srcColor.r;
+          arr[ci * 3 + 1] = existingColor.getY(ci) * srcColor.g;
+          arr[ci * 3 + 2] = existingColor.getZ(ci) * srcColor.b;
+        }
+      } else {
+        for (let ci = 0; ci < cnt; ci++) {
+          arr[ci * 3] = srcColor.r;
+          arr[ci * 3 + 1] = srcColor.g;
+          arr[ci * 3 + 2] = srcColor.b;
+        }
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+
     relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
     geo.applyMatrix4(relMatrix);
 
-    const existing = buckets.get(mesh.material);
+    const existing = buckets.get(targetMat);
     if (existing) {
       existing.geos.push(geo);
       existing.castShadow = existing.castShadow || mesh.castShadow;
       existing.receiveShadow = existing.receiveShadow || mesh.receiveShadow;
+      existing.srcMeshes.push(mesh);
     } else {
-      buckets.set(mesh.material, {
+      buckets.set(targetMat, {
         geos: [geo],
         castShadow: mesh.castShadow,
         receiveShadow: mesh.receiveShadow,
+        srcMeshes: [mesh],
       });
     }
-    toRemove.push(mesh);
   });
 
   // Build merged meshes; only replace meshes if merging succeeds cleanly for a bucket
@@ -103,8 +175,8 @@ export function mergeStaticGroupByMaterial(
       m.castShadow = bucket.castShadow;
       m.receiveShadow = bucket.receiveShadow;
       mergedMeshes.push(m);
-      for (let i = 0; i < toRemove.length; i++) {
-        if (toRemove[i].material === mat) replaceableMeshes.add(toRemove[i]);
+      for (let i = 0; i < bucket.srcMeshes.length; i++) {
+        replaceableMeshes.add(bucket.srcMeshes[i]);
       }
     }
   }
@@ -142,7 +214,8 @@ export function mergeStaticGroupByMaterial(
 export function mergeRigHierarchyByMaterial(
   rig: object,
   root: THREE.Group,
-  extraExclude: Iterable<THREE.Object3D> = []
+  extraExclude: Iterable<THREE.Object3D> = [],
+  options: StaticMergeOptions = { bakeSolidColors: true }
 ): THREE.Group {
   const animated = new Set<THREE.Object3D>(extraExclude);
   const visited = new Set<unknown>();
@@ -181,8 +254,32 @@ export function mergeRigHierarchyByMaterial(
     for (const a of animated) {
       if (a !== grp) exclude.add(a);
     }
-    mergeStaticGroupByMaterial(grp, exclude);
+    mergeStaticGroupByMaterial(grp, exclude, options);
   }
 
   return root;
+}
+
+/**
+ * Creates a low-draw-call merged static proxy clone of an articulated rig's bodyPivot
+ * for distant rendering (> threshold meters from camera).
+ * Toggling `bodyPivot.visible = !useProxy; proxy.visible = useProxy;` inside `rig.group`
+ * inherits world position/yaw automatically with zero per-frame matrix work.
+ */
+export function createMergedLodProxy(sourceGroup: THREE.Group): THREE.Group {
+  sourceGroup.updateMatrixWorld(true);
+  const proxy = sourceGroup.clone(true);
+  proxy.name = `${sourceGroup.name || 'rig'}_lod_proxy`;
+  proxy.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.morphTargetInfluences) {
+      m.geometry = m.geometry.clone();
+      m.geometry.morphAttributes = {};
+      m.morphTargetInfluences = undefined;
+      m.morphTargetDictionary = undefined;
+    }
+  });
+  mergeStaticGroupByMaterial(proxy, new Set(), { bakeSolidColors: true });
+  proxy.visible = false;
+  return proxy;
 }
