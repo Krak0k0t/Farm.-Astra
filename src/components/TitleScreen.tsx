@@ -20,6 +20,7 @@ interface TitleScreenProps {
   language: LanguageCode;
   isFullscreen: boolean;
   activeRunDay?: number | null;
+  hasSavedWorld?: boolean;
   preferredHintsEnabled: boolean;
   onChangePreferredHints: (enabled: boolean) => void;
   onChangeLanguage: (lang: LanguageCode) => void;
@@ -36,6 +37,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   language,
   isFullscreen,
   activeRunDay = null,
+  hasSavedWorld = false,
   preferredHintsEnabled,
   onChangePreferredHints,
   onChangeLanguage,
@@ -53,9 +55,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   }, []);
 
   const resetDialog = React.useRef<HTMLDialogElement>(null);
-  const hasSavedRun = typeof activeRunDay === 'number' && activeRunDay >= 1;
+  const hasSavedRun = (typeof activeRunDay === 'number' && activeRunDay >= 1) || hasSavedWorld;
   const primaryLabel = hasSavedRun
-    ? `${strings.continueGame} · ${strings.dayLabel} ${activeRunDay}`
+    ? `${strings.continueGame}${typeof activeRunDay === 'number' && activeRunDay >= 1 ? ` · ${strings.dayLabel} ${activeRunDay}` : ''}`
     : strings.newGame;
 
   return (
@@ -177,6 +179,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   {strings.backLabel}
                 </button>
                 <button
+                  data-testid="confirm-fresh-game-btn"
                   onClick={() => {
                     resetDialog.current?.close();
                     audioEngine.playStartChime();

@@ -49,6 +49,7 @@ import {
   MYSTERY_SYNTHESES,
   STORY_GRAPH_NODES,
 } from '../world/mysteryEngine';
+import { getCompetingTheoriesForEvidence } from '../world/livingMomentsEngine';
 
 /* ---------- 1. Dialogue & Choice Modal (Single-Window Paginated) ---------- */
 export const DialogueModal: React.FC<{
@@ -435,6 +436,16 @@ export const DiaryModal: React.FC<{
                         <p className="text-[11px] text-amber-50/80 leading-snug">
                           {isRu ? def.descriptionRu : def.descriptionEn}
                         </p>
+                        {(() => {
+                          const theories = getCompetingTheoriesForEvidence(def.id);
+                          if (!theories) return null;
+                          return (
+                            <div className="mt-1.5 pt-1 border-t border-amber-200/10 space-y-0.5 text-[10px] text-amber-200/70">
+                              <div>• {isRu ? theories.practicalRu : theories.practicalEn}</div>
+                              <div>• {isRu ? theories.mysteryRu : theories.mysteryEn}</div>
+                            </div>
+                          );
+                        })()}
                       </button>
                     );
                   })}

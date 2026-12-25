@@ -34,6 +34,7 @@ export * from './npcRegistry';
 export * from './relationshipEngine';
 export * from './eventEngine';
 export * from './mysteryEngine';
+export * from './livingMomentsEngine';
 export * from './worldStreaming';
 
 /**
@@ -46,10 +47,10 @@ export class WorldRuntimeSession {
   private world: GlobalWorldState;
   private loadedFromSlot: boolean;
 
-  constructor(storage?: StorageLike, initialSlotId: SaveSlotId = 'slot_1') {
+  constructor(storage?: StorageLike, initialSlotId?: SaveSlotId) {
     this.saveManager = new SaveManager(storage);
     const meta = this.saveManager.loadMeta();
-    this.activeSlotId = meta.data.activeSlotId ?? initialSlotId;
+    this.activeSlotId = initialSlotId ?? meta.data.activeSlotId ?? 'slot_1';
     const loadedSlot = this.saveManager.loadSlot(this.activeSlotId);
     this.loadedFromSlot = Boolean(loadedSlot.data);
     this.world = loadedSlot.data
@@ -80,9 +81,14 @@ export class WorldRuntimeSession {
     return this.loadedFromSlot;
   }
 
-  resetForNewRun(): GlobalWorldState {
+  resetForNewRun(freshSim?: GameSimulationState): GlobalWorldState {
+    // Stage 13G critical fix: erase old Save v2 slot & backup so reload cannot resurrect old progress
+    this.saveManager.deleteSlot(this.activeSlotId);
     this.loadedFromSlot = false;
     this.world = syncAllNpcSchedules(createInitialGlobalWorldState());
+    if (freshSim) {
+      this.saveCurrentSlot(freshSim);
+    }
     return this.world;
   }
 

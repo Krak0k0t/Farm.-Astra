@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Compass, MapPin, Sparkles, Users, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Compass, GripHorizontal, MapPin, RotateCcw, Sparkles, Users, X } from 'lucide-react';
 import {
   NPC_REGISTRY,
   REGION_IDS,
@@ -17,6 +17,66 @@ interface MapNodeCoord {
   x: number;
   y: number;
   playable: boolean;
+}
+
+export interface WorldMapLayout {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
+}
+
+export const WORLD_MAP_LAYOUT_STORAGE_KEY = 'silent_farm_world_map_layout_v1';
+
+const MIN_MAP_W = 440;
+const MIN_MAP_H = 340;
+
+function getDefaultMapLayout(): WorldMapLayout {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const width = Math.min(960, Math.max(MIN_MAP_W, vw - 48));
+  const height = Math.min(620, Math.max(MIN_MAP_H, vh - 64));
+  return {
+    x: Math.max(8, Math.round((vw - width) / 2)),
+    y: Math.max(8, Math.round((vh - height) / 2)),
+    width,
+    height,
+    opacity: 0.94,
+  };
+}
+
+function clampMapLayout(layout: WorldMapLayout): WorldMapLayout {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const maxW = Math.max(MIN_MAP_W, vw - 16);
+  const maxH = Math.max(MIN_MAP_H, vh - 16);
+  const width = Math.min(maxW, Math.max(MIN_MAP_W, Math.round(layout.width)));
+  const height = Math.min(maxH, Math.max(MIN_MAP_H, Math.round(layout.height)));
+  const x = Math.min(Math.max(8, vw - width - 8), Math.max(8, Math.round(layout.x)));
+  const y = Math.min(Math.max(8, vh - height - 8), Math.max(8, Math.round(layout.y)));
+  const opacity = Math.min(1, Math.max(0.3, Number(layout.opacity) || 0.94));
+  return { x, y, width, height, opacity };
+}
+
+function loadSavedMapLayout(): WorldMapLayout {
+  try {
+    const raw = window.localStorage.getItem(WORLD_MAP_LAYOUT_STORAGE_KEY);
+    if (!raw) return getDefaultMapLayout();
+    const parsed = JSON.parse(raw) as Partial<WorldMapLayout>;
+    if (
+      typeof parsed.x === 'number' &&
+      typeof parsed.y === 'number' &&
+      typeof parsed.width === 'number' &&
+      typeof parsed.height === 'number' &&
+      typeof parsed.opacity === 'number'
+    ) {
+      return clampMapLayout(parsed as WorldMapLayout);
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return getDefaultMapLayout();
 }
 
 /**
@@ -64,69 +124,189 @@ export const WorldMapModal: React.FC<{
   onTravelTransition?: (transitionId: TransitionPointId) => void;
 }> = ({ world, ru, onClose, onTravelTransition }) => {
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(world.currentRegion);
+  const [layout, setLayout] = useState<WorldMapLayout>(() => loadSavedMapLayout());
+  const dragRef = useRef<{
+    mode: 'drag' | 'resize';
+    startX: number;
+    startY: number;
+    orig: WorldMapLayout;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORLD_MAP_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [layout]);
+
+  useEffect(() => {
+    const onResize = () => setLayout((prev) => clampMapLayout(prev));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const active = dragRef.current;
+      if (!active) return;
+      const dx = e.clientX - active.startX;
+      const dy = e.clientY - active.startY;
+      if (active.mode === 'drag') {
+        setLayout(
+          clampMapLayout({
+            ...active.orig,
+            x: active.orig.x + dx,
+            y: active.orig.y + dy,
+          })
+        );
+      } else {
+        setLayout(
+          clampMapLayout({
+            ...active.orig,
+            width: active.orig.width + dx,
+            height: active.orig.height + dy,
+          })
+        );
+      }
+    };
+    const onPointerUp = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, []);
+
   const regDef = WORLD_REGISTRY[selectedRegion];
   const regState = world.regions[selectedRegion];
   const seasonDef = SEASON_DEFINITIONS[world.time.season];
   const phaseDef = ROOT_MEMORY_PHASES[world.rootMemory.phase];
   const activeNpcsHere = getActiveNpcsInRegion(world, selectedRegion);
 
-  // Check if there is a direct physical transition gate from currentRegion -> selectedRegion (for R01/R02/R03)
   const currentDef = WORLD_REGISTRY[world.currentRegion];
   const directPlayableGate =
     selectedRegion !== world.currentRegion && REGION_MAP_COORDS[selectedRegion].playable
       ? currentDef.transitions.find((t) => t.toRegion === selectedRegion)
       : undefined;
 
+  const isCompactWidth = layout.width < 700;
+
   return (
     <div
       data-testid="world-map-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-sm"
-      onClick={onClose}
+      className="fixed inset-0 z-40 pointer-events-none"
     >
       <div
         role="dialog"
-        aria-modal="true"
+        aria-modal="false"
         aria-label={ru ? 'Карта Долины Silent Farm' : 'Silent Farm Valley Map'}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl border border-amber-300/35 bg-[#121918]/95 text-amber-100 shadow-2xl flex flex-col"
+        data-testid="world-map-window"
+        style={{
+          left: `${layout.x}px`,
+          top: `${layout.y}px`,
+          width: `${layout.width}px`,
+          height: `${layout.height}px`,
+          opacity: layout.opacity,
+        }}
+        className="pointer-events-auto fixed overflow-hidden rounded-2xl border border-amber-300/40 bg-[#121918]/95 text-amber-100 shadow-2xl flex flex-col select-none"
       >
-        {/* Top Cartographic Status Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-amber-300/20 bg-amber-950/35">
-          <div className="flex items-center gap-2.5">
-            <Compass className="w-5 h-5 text-amber-300" />
-            <div>
-              <h2 className="font-display text-lg font-bold text-amber-200 leading-tight">
+        {/* Top Draggable Cartographic Status Header + Opacity & Layout Controls */}
+        <div
+          data-testid="world-map-drag-handle"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button, input, label')) return;
+            dragRef.current = {
+              mode: 'drag',
+              startX: e.clientX,
+              startY: e.clientY,
+              orig: layout,
+            };
+          }}
+          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-amber-300/20 bg-amber-950/45 cursor-move touch-none"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <GripHorizontal className="w-4 h-4 text-amber-300/70 shrink-0" />
+            <Compass className="w-4 h-4 text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-bold text-amber-200 leading-tight truncate">
                 {ru ? 'Карта Долины · Silent Farm' : 'Valley Map · Silent Farm'}
               </h2>
-              <p className="text-[11px] text-amber-200/75">
+              <p className="text-[10.5px] text-amber-200/75 truncate">
                 {ru
-                  ? `День ${world.time.day} · ${formatClock(world.time.minuteOfDay)} · ${seasonDef.titleRu} (${seasonDef.subtitleRu}) · ${phaseDef.titleRu}`
+                  ? `День ${world.time.day} · ${formatClock(world.time.minuteOfDay)} · ${seasonDef.titleRu} · ${phaseDef.titleRu}`
                   : `Day ${world.time.day} · ${formatClock(world.time.minuteOfDay)} · ${seasonDef.titleEn} · ${phaseDef.titleEn}`}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            data-testid="world-map-close"
-            onClick={onClose}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300/30 bg-black/35 text-xs hover:bg-amber-900/40"
-          >
-            <X className="w-4 h-4" />
-            <span>{ru ? 'Закрыть (M)' : 'Close (M)'}</span>
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <label
+              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/35 border border-amber-300/25 text-[10.5px] text-amber-200/90"
+              title={ru ? 'Прозрачность окна карты' : 'Map window opacity'}
+            >
+              <span>{ru ? 'Прозр.' : 'Opacity'}</span>
+              <input
+                type="range"
+                min={30}
+                max={100}
+                step={2}
+                value={Math.round(layout.opacity * 100)}
+                data-testid="world-map-opacity-slider"
+                aria-label={ru ? 'Прозрачность карты' : 'Map opacity'}
+                onChange={(e) => {
+                  const pct = Number(e.target.value);
+                  setLayout((prev) => clampMapLayout({ ...prev, opacity: pct / 100 }));
+                }}
+                className="w-16 sm:w-20 accent-amber-400 cursor-pointer"
+              />
+              <span data-testid="world-map-opacity-value" className="font-mono tabular-nums w-8 text-right">
+                {Math.round(layout.opacity * 100)}%
+              </span>
+            </label>
+
+            <button
+              type="button"
+              data-testid="world-map-reset-layout"
+              title={ru ? 'Сбросить размер, позицию и прозрачность' : 'Reset map size, position, and opacity'}
+              onClick={() => setLayout(getDefaultMapLayout())}
+              className="p-1.5 rounded-lg border border-amber-300/25 bg-black/35 text-amber-200/80 hover:bg-amber-900/40"
+              aria-label={ru ? 'Сбросить карту' : 'Reset map layout'}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="world-map-close"
+              onClick={onClose}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300/30 bg-black/35 text-xs hover:bg-amber-900/40"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>{ru ? 'Закрыть (M)' : 'Close (M)'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Body: Left Interactive SVG Valley Map + Right Region Dossier */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] flex-1 overflow-y-auto">
+        <div
+          className={`grid flex-1 min-h-0 overflow-y-auto ${
+            isCompactWidth ? 'grid-cols-1' : 'grid-cols-[1.35fr_1fr]'
+          }`}
+        >
           {/* Interactive Illustrated Valley Map */}
-          <div className="p-4 flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(36,54,44,0.65)_0%,rgba(12,18,18,0.95)_100%)] border-b lg:border-b-0 lg:border-r border-amber-300/15">
+          <div className="p-3 sm:p-4 flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(36,54,44,0.65)_0%,rgba(12,18,18,0.92)_100%)] border-b lg:border-b-0 lg:border-r border-amber-300/15">
             <svg
               viewBox="0 0 490 420"
               className="w-full max-w-[540px] h-auto select-none"
               role="img"
               aria-label={ru ? 'Схема восьми регионов Долины' : 'Map of the eight Valley regions'}
             >
-              {/* Subtle parchment frame & compass rose */}
               <rect
                 x="8"
                 y="8"
@@ -141,7 +321,7 @@ export const WorldMapModal: React.FC<{
                 {ru ? 'С ↑' : 'N ↑'}
               </text>
 
-              {/* Watershed: Cold Source -> Svetlushka River -> Mirror Lake -> Eastern Brook -> Farm Pond */}
+              {/* Watershed */}
               <path
                 d="M 248 76 Q 210 112 204 152 T 288 212 Q 345 234 388 256"
                 fill="none"
@@ -215,17 +395,9 @@ export const WorldMapModal: React.FC<{
                     <circle
                       cx={pos.x}
                       cy={pos.y}
-                      r={pos.playable ? 22 : 17}
-                      fill={
-                        isCurrent
-                          ? '#b45309'
-                          : pos.playable
-                            ? state.visited
-                              ? '#2d5a47'
-                              : '#24453a'
-                            : '#1e293b'
-                      }
-                      stroke={isSelected ? '#fde68a' : pos.playable ? '#f59e0b' : '#64748b'}
+                      r={22}
+                      fill={isCurrent ? '#b45309' : state.visited ? '#2d5a47' : '#24453a'}
+                      stroke={isSelected ? '#fde68a' : '#f59e0b'}
                       strokeWidth={isSelected ? 3 : 1.8}
                     />
                     <text
@@ -240,9 +412,9 @@ export const WorldMapModal: React.FC<{
                     </text>
                     <text
                       x={pos.x}
-                      y={pos.y + (pos.playable ? 37 : 31)}
+                      y={pos.y + 37}
                       textAnchor="middle"
-                      fill={pos.playable ? '#fef3c7' : '#cbd5e1'}
+                      fill="#fef3c7"
                       fontSize="10.5"
                       fontWeight={isCurrent || isSelected ? '700' : '500'}
                     >
@@ -274,19 +446,15 @@ export const WorldMapModal: React.FC<{
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 border border-amber-400 inline-block" />
                 {ru ? 'Все 8 регионов Долины доступны в 3D (R01–R08)' : 'All 8 Valley 3D Regions Playable (R01–R08)'}
               </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-800 border border-slate-500 inline-block" />
-                {ru ? 'Будущий регион Долины (R08)' : 'Upcoming Valley Region (R08)'}
-              </span>
             </div>
           </div>
 
           {/* Right Panel: Selected Region Details, Live NPCs, Collections & Transition Routes */}
-          <div className="p-4 space-y-3.5 bg-slate-950/55">
+          <div className="p-3.5 sm:p-4 space-y-3 bg-slate-950/60 select-text">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] uppercase tracking-wider text-amber-300/80 font-display">
-                  R0{regDef.index} · {REGION_MAP_COORDS[selectedRegion].playable ? (ru ? '3D открыт' : '3D Active') : (ru ? 'Зарегистрирован в World Bible' : 'World Bible Region')}
+                  R0{regDef.index} · {ru ? '3D открыт' : '3D Active'}
                 </span>
                 <span className="text-[11px] text-emerald-300/85">
                   {regState.visited
@@ -298,7 +466,7 @@ export const WorldMapModal: React.FC<{
                       : 'Unvisited'}
                 </span>
               </div>
-              <h3 className="font-display text-xl font-bold text-amber-100 mt-0.5">
+              <h3 className="font-display text-lg sm:text-xl font-bold text-amber-100 mt-0.5">
                 {ru ? regDef.nameRu : regDef.nameEn}
               </h3>
               <p className="text-xs text-amber-100/80 mt-1 leading-relaxed">
@@ -306,7 +474,6 @@ export const WorldMapModal: React.FC<{
               </p>
             </div>
 
-            {/* Direct physical road shortcut note / gate jump for connected R01-R03 */}
             {directPlayableGate && onTravelTransition && (
               <div className="rounded-lg border border-amber-400/40 bg-amber-900/25 p-2.5 space-y-1.5">
                 <p className="text-[11px] text-amber-200">
@@ -330,7 +497,6 @@ export const WorldMapModal: React.FC<{
               </div>
             )}
 
-            {/* Live NPCs currently in this region */}
             <div className="rounded-lg border border-amber-300/15 bg-black/30 p-2.5">
               <div className="flex items-center gap-1.5 text-xs font-display text-amber-300 mb-1.5">
                 <Users className="w-3.5 h-3.5" />
@@ -364,7 +530,6 @@ export const WorldMapModal: React.FC<{
               )}
             </div>
 
-            {/* Regional Collections & Events */}
             <div className="rounded-lg border border-amber-300/15 bg-black/30 p-2.5 space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-display text-amber-300">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -400,6 +565,26 @@ export const WorldMapModal: React.FC<{
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Bottom-Right Resize Handle */}
+        <div
+          data-testid="world-map-resize-handle"
+          title={ru ? 'Потяните, чтобы изменить размер карты' : 'Drag to resize map'}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            dragRef.current = {
+              mode: 'resize',
+              startX: e.clientX,
+              startY: e.clientY,
+              orig: layout,
+            };
+          }}
+          className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize touch-none flex items-end justify-end p-1 text-amber-300/75 hover:text-amber-200"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M2 9 L9 2 M5 9 L9 5 M8 9 L9 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
         </div>
       </div>
     </div>

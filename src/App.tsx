@@ -9,6 +9,12 @@ import {
 } from './world';
 import { buildRegionNpcDialogue } from './world/regionDialogues';
 import { resolveEvidenceForWorldAction } from './world/mysteryEngine';
+import {
+  applyFreeActivityWorldRipple,
+  evaluateNextLivingMoment,
+  resolveLivingMomentChoice,
+  type LivingValleyMoment,
+} from './world/livingMomentsEngine';
 import type { RegionInteractable } from './scene/regions/regionRuntime';
 import { WorldMapModal } from './components/WorldMapModal';
 import {
@@ -394,6 +400,8 @@ export default function App() {
   const [activeDialogue, setActiveDialogue] = useState<ActiveDialogue | null>(null);
   const [showDiary, setShowDiary] = useState(false);
   const [showEvening, setShowEvening] = useState(false);
+  const [activeLivingMoment, setActiveLivingMoment] = useState<LivingValleyMoment | null>(null);
+  const [livingMomentNote, setLivingMomentNote] = useState<string | null>(null);
   const [showChapters, setShowChapters] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [selectedPattern, setSelectedPattern] = useState<HudPatternId>('triangle');
@@ -1687,6 +1695,18 @@ export default function App() {
 
   const handleKnitRow = useCallback(() => {
     setSim((s) => knitSweaterRow(s));
+    const sess = worldSessionRef.current;
+    if (sess) {
+      const ripple = applyFreeActivityWorldRipple(sess.getWorldState(), 'knit');
+      if (ripple.noteRu) {
+        sess.replaceWorldState(ripple.world);
+        setWorldState(ripple.world);
+        sceneBridgeRef.current?.setWorldState(ripple.world);
+        const ru = isRussianFamily(appStateRef.current.language);
+        setLivingMomentNote(ru ? ripple.noteRu : ripple.noteEn);
+        window.setTimeout(() => setLivingMomentNote(null), 4500);
+      }
+    }
   }, []);
 
   const handleResumeGame = useCallback(() => {
@@ -2084,15 +2104,67 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [closeInteriorRoom, handleOpenDiary]);
 
+  const handleResolveLivingMoment = useCallback((optionId: 'intervene' | 'observe') => {
+    const sess = worldSessionRef.current;
+    if (!sess || !activeLivingMoment) {
+      setActiveLivingMoment(null);
+      return;
+    }
+    const ru = isRussianFamily(appStateRef.current.language);
+    const res = resolveLivingMomentChoice(sess.getWorldState(), activeLivingMoment.id, optionId);
+    sess.replaceWorldState(res.world);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    setActiveLivingMoment(null);
+    const msg = ru ? res.outcomeRu : res.outcomeEn;
+    if (msg) {
+      setLivingMomentNote(msg);
+      window.setTimeout(() => setLivingMomentNote(null), 5000);
+    }
+  }, [activeLivingMoment]);
+
+  // Evaluate rare autonomous Living Valley Moments discreetly on region entry or active play (zero per-frame work)
+  useEffect(() => {
+    if (screenState !== 'playing' || currentInterior !== null || activeDialogue || showDiary || showWorldMap) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const sess = worldSessionRef.current;
+      if (!sess) return;
+      const candidate = evaluateNextLivingMoment(sess.getWorldState(), appStateRef.current.sim);
+      if (candidate) {
+        setActiveLivingMoment(candidate);
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [screenState, currentInterior, worldState.currentRegion, worldState.storyFlags.length, activeDialogue, showDiary, showWorldMap]);
+
   // Start / Continue / Chapter Handlers
   const startNewGame = () => {
     audioEngine.setInteriorAmbience(null);
     sceneBridgeRef.current?.exitInterior();
     setCurrentInterior(null);
-    discardRun();
+    setActiveDialogue(null);
+    setShowDiary(false);
+    setShowEvening(false);
+    setShowWorldMap(false);
+    setShowChapters(false);
+    setShowSettings(false);
+    setActiveLivingMoment(null);
+    setLivingMomentNote(null);
+
+    // Stage 13G Critical Fix: wipe old v1 & v2 slot cleanly, reset 3D scene to R01 (0,0,2.0), and save fresh Day-1 state
+    pendingSaveSimRef.current = null;
+    sessionRun.current = null;
+    setSaveFailed(false);
+    clearActiveRunState();
+
     const freshSave = getDefaultSaveProgress();
     setSaveProgress(freshSave);
     persistSaveProgress(freshSave);
+    worldSessionRef.current?.saveMetaProgress(freshSave);
+
     const freshSim = createStateForChapter(
       'ch_1',
       difficulty,
@@ -2100,6 +2172,21 @@ export default function App() {
       [],
       preferredHintsEnabled
     );
+    saveActiveRunState(freshSim);
+    setSavedActiveRunDay(freshSim.day);
+
+    const freshWorld = worldSessionRef.current?.resetForNewRun(freshSim);
+    if (freshWorld) {
+      setWorldState(freshWorld);
+      sceneBridgeRef.current?.setWorldState(freshWorld);
+      void sceneBridgeRef.current?.enterRegion('R01_QUIET_MEADOW', {
+        x: 0,
+        y: 0,
+        z: 2.0,
+        yaw: Math.PI,
+      });
+    }
+
     setSim(freshSim);
     setScreenState('playing');
     triggerDayBanner(1);
@@ -2446,11 +2533,13 @@ export default function App() {
           language={language}
           isFullscreen={isFullscreen}
           activeRunDay={savedActiveRunDay}
+          hasSavedWorld={Boolean(worldSessionRef.current?.hasLoadedSlot())}
           preferredHintsEnabled={preferredHintsEnabled}
           onChangePreferredHints={setPreferredHintsEnabled}
           onChangeLanguage={setLanguage}
           onStartNewGame={
             savedActiveRunDay !== null ||
+            Boolean(worldSessionRef.current?.hasLoadedSlot()) ||
             saveProgress.unlockedChapters.length > 1 ||
             saveProgress.completedChapters.length > 0
               ? continueGame
@@ -2462,6 +2551,55 @@ export default function App() {
           onToggleFullscreen={toggleFullscreen}
           onSecretTitleClick={handleSecretTitleClick}
         />
+      )}
+
+      {screenState === 'playing' && currentInterior === null && activeLivingMoment && !activeDialogue && !showDiary && !showWorldMap && (
+        <div
+          data-testid="living-moment-card"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,540px)] rounded-xl border border-amber-300/40 bg-[#141a18]/92 backdrop-blur-sm p-3.5 text-amber-100 shadow-2xl space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display text-sm font-bold text-amber-200">
+              {isRussianFamily(language) ? activeLivingMoment.titleRu : activeLivingMoment.titleEn}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleResolveLivingMoment('observe')}
+              className="text-[11px] text-amber-200/65 hover:text-amber-100"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-xs text-amber-50/90 leading-relaxed">
+            {isRussianFamily(language) ? activeLivingMoment.sceneRu : activeLivingMoment.sceneEn}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {activeLivingMoment.options.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`living-moment-opt-${opt.id}`}
+                onClick={() => handleResolveLivingMoment(opt.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  opt.id === 'intervene'
+                    ? 'bg-amber-500/25 border-amber-300/55 text-amber-100 hover:bg-amber-500/40'
+                    : 'bg-black/35 border-amber-200/25 text-amber-100/80 hover:bg-black/55'
+                }`}
+              >
+                {isRussianFamily(language) ? opt.labelRu : opt.labelEn}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {screenState === 'playing' && livingMomentNote && (
+        <div
+          data-testid="living-moment-outcome"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-md px-3.5 py-2 rounded-lg border border-emerald-400/35 bg-[#121c18]/92 text-xs text-emerald-100 shadow-lg text-center"
+        >
+          {livingMomentNote}
+        </div>
       )}
 
       {/* Active Playing HUD */}
