@@ -10,6 +10,12 @@ import {
 import { syncAllNpcSchedules } from './npcRegistry';
 import { applyRelationshipChange } from './relationshipEngine';
 import { completeWorldEvent, refreshAvailableEvents, startWorldEvent } from './eventEngine';
+import {
+  combineMysteryEvidence,
+  discoverMysteryEvidence,
+  ensureMysteryState,
+  type MysteryProgressState,
+} from './mysteryEngine';
 import type {
   GlobalWorldState,
   RegionId,
@@ -27,6 +33,7 @@ export * from './globalWorldState';
 export * from './npcRegistry';
 export * from './relationshipEngine';
 export * from './eventEngine';
+export * from './mysteryEngine';
 export * from './worldStreaming';
 
 /**
@@ -46,8 +53,27 @@ export class WorldRuntimeSession {
     const loadedSlot = this.saveManager.loadSlot(this.activeSlotId);
     this.loadedFromSlot = Boolean(loadedSlot.data);
     this.world = loadedSlot.data
-      ? syncAllNpcSchedules(loadedSlot.data.world)
+      ? syncAllNpcSchedules({
+          ...loadedSlot.data.world,
+          mystery: ensureMysteryState(loadedSlot.data.world.mystery),
+        })
       : syncAllNpcSchedules(createInitialGlobalWorldState());
+  }
+
+  getMysteryState(): MysteryProgressState {
+    return ensureMysteryState(this.world.mystery);
+  }
+
+  discoverEvidence(evidenceId: string, sourceTag: string): { world: GlobalWorldState; newlyDiscovered: boolean } {
+    const res = discoverMysteryEvidence(this.world, evidenceId, sourceTag);
+    this.world = res.world;
+    return res;
+  }
+
+  combineEvidence(clueA: string, clueB: string) {
+    const res = combineMysteryEvidence(this.world, clueA, clueB);
+    this.world = res.world;
+    return res;
   }
 
   hasLoadedSlot(): boolean {

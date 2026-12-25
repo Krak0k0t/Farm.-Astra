@@ -514,6 +514,8 @@ export interface PlayerInventoryState {
   hasWarmClothing: boolean;
 }
 
+import type { MysteryProgressState } from './mysteryEngine';
+
 export interface GlobalWorldState {
   currentRegion: RegionId;
   playerPosition: { x: number; y: number; z: number };
@@ -531,6 +533,8 @@ export interface GlobalWorldState {
   npcs: Record<NpcId, NpcPersistentState>;
   relationships: Record<NpcId, RelationshipRecord>;
   inventory: PlayerInventoryState;
+  /** Non-linear investigation evidence, syntheses, hypotheses, and 4-act story graph state (Save v2 compatible) */
+  mystery?: MysteryProgressState;
   /** Preserved bridge fields for seamless compatibility with existing Days 1-21 / expansions */
   activeCampaign: CampaignMode;
   ending: EndingType | null;

@@ -41,6 +41,14 @@ import {
 import { EXPANSION_CAMPAIGNS, saveHasCompletedCampaign } from '../game/expansions';
 import { LANGUAGES, UIStrings } from '../game/localization';
 import { audioEngine } from '../audio/AudioEngine';
+import type { GlobalWorldState } from '../world/types';
+import {
+  buildEndingNarrativeEpilogue,
+  ensureMysteryState,
+  getEvidenceDefinition,
+  MYSTERY_SYNTHESES,
+  STORY_GRAPH_NODES,
+} from '../world/mysteryEngine';
 
 /* ---------- 1. Dialogue & Choice Modal (Single-Window Paginated) ---------- */
 export const DialogueModal: React.FC<{
@@ -210,11 +218,19 @@ export const DialogueModal: React.FC<{
 /* ---------- 2. Diary / Journal Modal (Paginated + Compact Chore Tracker) ---------- */
 export const DiaryModal: React.FC<{
   sim: GameSimulationState;
+  worldState?: GlobalWorldState | null;
+  onCombineEvidence?: (
+    clueA: string,
+    clueB: string
+  ) => { matched: boolean; messageRu: string; messageEn: string };
   strings: UIStrings;
   language?: LanguageCode;
   onClose: () => void;
-}> = ({ sim, strings, language, onClose }) => {
+}> = ({ sim, worldState, onCombineEvidence, strings, language, onClose }) => {
+  const [tab, setTab] = useState<'diary' | 'investigation'>('diary');
   const [page, setPage] = useState(0);
+  const [selectedClues, setSelectedClues] = useState<string[]>([]);
+  const [combineFeedback, setCombineFeedback] = useState<{ matched: boolean; text: string } | null>(null);
   const reversedEntries = [...sim.diary].reverse();
   const pageSlice = paginateItems(reversedEntries, page, 3);
   const chores = getDailyChoreSummary(sim);
@@ -223,6 +239,30 @@ export const DiaryModal: React.FC<{
   const harmony = computeFarmHarmony(sim);
   const isRu = language ? language === 'ru' || language === 'uk' : strings.newGame === 'Новая игра';
   const loreEcho = getDayLoreEcho(sim, isRu);
+  const mystery = ensureMysteryState(worldState?.mystery);
+  const discoveredEvidence = Object.entries(mystery.evidenceStates)
+    .map(([id, state]) => {
+      const def = getEvidenceDefinition(id);
+      return def ? { def, state } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const toggleSelectClue = (id: string) => {
+    setCombineFeedback(null);
+    setSelectedClues((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  };
+
+  const handleRunCombine = () => {
+    if (selectedClues.length !== 2 || !onCombineEvidence) return;
+    audioEngine.playUiClick();
+    const res = onCombineEvidence(selectedClues[0], selectedClues[1]);
+    setCombineFeedback({ matched: res.matched, text: isRu ? res.messageRu : res.messageEn });
+    if (res.matched) setSelectedClues([]);
+  };
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-black/55">
@@ -261,6 +301,167 @@ export const DiaryModal: React.FC<{
           </button>
         </div>
 
+        {/* Diary vs Mystery Investigation Tab Switcher */}
+        <div className="flex items-center gap-1.5" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'diary'}
+            data-testid="diary-tab-diary"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('diary');
+            }}
+            className={`px-2.5 py-1 rounded text-xs font-medium border ${
+              tab === 'diary'
+                ? 'bg-amber-500/25 border-amber-300/50 text-amber-100'
+                : 'bg-black/25 border-amber-200/15 text-amber-100/70'
+            }`}
+          >
+            {isRu ? 'Дневник' : 'Diary'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'investigation'}
+            data-testid="diary-tab-investigation"
+            onClick={() => {
+              audioEngine.playUiClick();
+              setTab('investigation');
+            }}
+            className={`px-2.5 py-1 rounded text-xs font-medium border flex items-center gap-1.5 ${
+              tab === 'investigation'
+                ? 'bg-amber-500/25 border-amber-300/50 text-amber-100'
+                : 'bg-black/25 border-amber-200/15 text-amber-100/70'
+            }`}
+          >
+            <span>{isRu ? 'Расследование' : 'Investigation'}</span>
+            <span className="font-mono text-[10px] px-1 rounded bg-black/35 tabular-nums">
+              {discoveredEvidence.length}
+            </span>
+          </button>
+        </div>
+
+        {tab === 'investigation' ? (
+          <div data-testid="investigation-panel" className="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
+            <div className="flex items-center justify-between text-[11px] text-amber-100/80 bg-black/30 border border-amber-200/15 rounded px-2.5 py-1.5">
+              <span>
+                {isRu ? 'Активные акты истории:' : 'Active Story Acts:'}{' '}
+                <strong className="text-amber-200">
+                  {mystery.activeStoryNodes
+                    .map((nid) => STORY_GRAPH_NODES.find((n) => n.id === nid)?.act)
+                    .filter(Boolean)
+                    .join(' · ')}
+                </strong>
+              </span>
+              <span className="font-mono text-emerald-200 tabular-nums">
+                {isRu ? 'Выводы' : 'Deductions'}: {mystery.unlockedSyntheses.length}/{MYSTERY_SYNTHESES.length}
+              </span>
+            </div>
+
+            {discoveredEvidence.length === 0 ? (
+              <div className="p-3 rounded bg-black/30 border border-amber-200/15 text-xs text-amber-100/75 leading-relaxed">
+                {isRu
+                  ? 'Пока не зафиксировано ни одного свидетельства. Говорите с жителями разных регионов Долины, осматривайте памятники, архивы и аномалии — факты появятся здесь автоматически.'
+                  : 'No evidence recorded yet. Speak with residents across Valley regions and inspect landmarks, archives, and anomalies—discovered facts will appear here automatically.'}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-amber-100/80">
+                  <span>
+                    {isRu
+                      ? 'Выберите 2 свидетельства, чтобы проверить связь или гипотезу:'
+                      : 'Select 2 pieces of evidence to test a connection or hypothesis:'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="combine-evidence-btn"
+                    disabled={selectedClues.length !== 2}
+                    onClick={handleRunCombine}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                      selectedClues.length === 2
+                        ? 'bg-amber-500/35 border-amber-300/60 text-amber-50'
+                        : 'bg-black/25 border-amber-200/15 text-amber-100/40 cursor-not-allowed'
+                    }`}
+                  >
+                    {isRu ? `Сопоставить (${selectedClues.length}/2)` : `Combine (${selectedClues.length}/2)`}
+                  </button>
+                </div>
+
+                {combineFeedback && (
+                  <div
+                    data-testid="combine-feedback"
+                    className={`p-2 rounded border text-xs leading-snug ${
+                      combineFeedback.matched
+                        ? 'bg-emerald-950/50 border-emerald-400/40 text-emerald-100'
+                        : 'bg-amber-950/40 border-amber-300/30 text-amber-100/90'
+                    }`}
+                  >
+                    {combineFeedback.text}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  {discoveredEvidence.map(({ def, state }) => {
+                    const isSelected = selectedClues.includes(def.id);
+                    const hasContradiction = def.contradictsIds.some((cid) => Boolean(mystery.evidenceStates[cid]));
+                    return (
+                      <button
+                        key={def.id}
+                        type="button"
+                        data-testid={`evidence-card-${def.id}`}
+                        onClick={() => toggleSelectClue(def.id)}
+                        className={`w-full text-left p-2 rounded border transition-colors ${
+                          isSelected
+                            ? 'bg-amber-500/20 border-amber-300/70'
+                            : 'bg-black/30 border-amber-200/15 hover:border-amber-200/35'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                          <span className="text-xs font-semibold text-amber-100">
+                            {isRu ? def.titleRu : def.titleEn}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {hasContradiction && (
+                              <span className="px-1 py-0.5 rounded bg-rose-950/70 border border-rose-400/40 text-[9px] text-rose-200">
+                                {isRu ? 'Противоречие' : 'Contradiction'}
+                              </span>
+                            )}
+                            <span className="px-1 py-0.5 rounded bg-black/40 border border-amber-200/20 text-[9px] font-mono text-amber-200/80">
+                              {def.regionId.slice(0, 3)} · {state === 'linked' ? (isRu ? 'связано' : 'linked') : (isRu ? 'найдено' : 'found')}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-amber-50/80 leading-snug">
+                          {isRu ? def.descriptionRu : def.descriptionEn}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {worldState && Object.keys(worldState.decisions).length > 0 && (
+              <div className="p-2 rounded bg-black/30 border border-amber-200/15 space-y-1">
+                <div className="text-[10.5px] font-semibold text-amber-200">
+                  {isRu ? 'Принятые сюжетные решения' : 'Recorded World Decisions'}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(worldState.decisions).map(([decId, val]) => (
+                    <span
+                      key={decId}
+                      className="px-1.5 py-0.5 rounded bg-emerald-950/40 border border-emerald-400/25 text-[10px] font-mono text-emerald-100"
+                    >
+                      {decId}: {val}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+        <>
         {/* All 4 Daily Quota Tasks Shown at Once (Carried-over unfinished tasks first, any 2/4 completes day) */}
         <div className="rounded bg-black/30 border border-amber-200/15 px-2.5 py-1.5 space-y-1">
           <div className="flex items-center justify-between text-[10.5px] font-mono text-amber-200/85 tabular-nums">
@@ -380,6 +581,8 @@ export const DiaryModal: React.FC<{
             {strings.close}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
@@ -1405,11 +1608,12 @@ export const PauseModal: React.FC<{
 export const EndingScreen: React.FC<{
   ending: EndingType;
   sim: GameSimulationState;
+  worldState?: GlobalWorldState | null;
   strings: UIStrings;
   onPlayAgain: () => void;
   onOpenChapters: () => void;
   onStartCampaign?: (campaign: Exclude<CampaignMode, 'main'>) => void;
-}> = ({ ending, sim, strings, onPlayAgain, onOpenChapters, onStartCampaign }) => {
+}> = ({ ending, sim, worldState, strings, onPlayAgain, onOpenChapters, onStartCampaign }) => {
   const [page, setPage] = useState(0);
 
   const title =
@@ -1530,6 +1734,12 @@ export const EndingScreen: React.FC<{
       role: isRu ? 'Пластинки Поляны' : 'Meadow Gramophone',
       note: 'Shadows Over the Fields · Something in the Dark · The Silent Farm · Garden Bounty',
     },
+    ...(worldState
+      ? buildEndingNarrativeEpilogue(ending, worldState, isRu).map((line, i) => ({
+          role: i === 0 ? (isRu ? 'Итог расследования' : 'Investigation Summary') : isRu ? 'Последствие в Долине' : 'Valley Consequence',
+          note: line,
+        }))
+      : []),
   ];
 
   const continuationAction: { label: string; campaign: Exclude<CampaignMode, 'main'> } | null =

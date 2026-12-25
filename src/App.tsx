@@ -8,6 +8,7 @@ import {
   type TransitionPointId,
 } from './world';
 import { buildRegionNpcDialogue } from './world/regionDialogues';
+import { resolveEvidenceForWorldAction } from './world/mysteryEngine';
 import type { RegionInteractable } from './scene/regions/regionRuntime';
 import { WorldMapModal } from './components/WorldMapModal';
 import {
@@ -777,6 +778,24 @@ export default function App() {
       const { sim, language, saveProgress, strings } = appStateRef.current;
       const ru = isRussianFamily(language);
 
+      // Automatically record canonical R01 observations in the Mystery Journal without interrupting core gameplay
+      const r01EvMap: Partial<Record<InteractionTargetKind, string>> = {
+        mila: 'ev_r01_mila_ribbon',
+        pukhlya: 'ev_r01_ro_away_letter',
+        coop: 'ev_r01_five_in_window',
+        mailbox: 'ev_r01_ro_away_letter',
+        greenhouse: 'ev_r01_greenhouse_zero_eyes',
+        third_house: 'ev_r01_third_house_notch',
+      };
+      const r01EvId = r01EvMap[kind];
+      if (r01EvId && worldSessionRef.current) {
+        const res = worldSessionRef.current.discoverEvidence(r01EvId, `r01_${kind}`);
+        if (res.newlyDiscovered) {
+          setWorldState(res.world);
+          sceneBridgeRef.current?.setWorldState(res.world);
+        }
+      }
+
       if (kind === 'plot' && typeof targetId === 'number') {
         // Day 20 Noon: ОНО emergence when approaching / clicking Plot #2
         if (sim.day === 20 && targetId === 1 && !sim.eventResolvedToday && !sim.day20EyeChoice) {
@@ -1494,6 +1513,9 @@ export default function App() {
         };
         sess.replaceWorldState(nextWorld);
       }
+      for (const evId of resolveEvidenceForWorldAction({ npcId: item.npcId, eventId: dlg.unlockEventId })) {
+        nextWorld = sess.discoverEvidence(evId, `npc_${item.npcId}`).world;
+      }
       sess.saveCurrentSlot(curSim);
       setWorldState(nextWorld);
       sceneBridgeRef.current?.setWorldState(nextWorld);
@@ -1588,6 +1610,13 @@ export default function App() {
     sess.replaceWorldState(nextWorld);
     if (item.eventId) {
       nextWorld = sess.triggerAndCompleteEvent(item.eventId, curSim.unlockedArtifacts);
+    }
+    for (const evId of resolveEvidenceForWorldAction({
+      interactableId: item.id,
+      collectionItemId: item.collectionItemId,
+      eventId: item.eventId,
+    })) {
+      nextWorld = sess.discoverEvidence(evId, `poi_${item.id}`).world;
     }
     sess.saveCurrentSlot(curSim);
     setWorldState(nextWorld);
@@ -1810,12 +1839,29 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [screenState, showWorldMap]);
 
+  const handleCombineEvidence = useCallback((clueA: string, clueB: string) => {
+    const sess = worldSessionRef.current;
+    if (!sess) {
+      return { matched: false, messageRu: 'Сессия мира не готова.', messageEn: 'World session not ready.' };
+    }
+    const res = sess.combineEvidence(clueA, clueB);
+    sess.saveCurrentSlot(appStateRef.current.sim);
+    setWorldState(res.world);
+    sceneBridgeRef.current?.setWorldState(res.world);
+    return { matched: res.matched, messageRu: res.messageRu, messageEn: res.messageEn };
+  }, []);
+
   useEffect(() => {
     const win = window as unknown as {
       __SILENT_FARM_WORLD_CTL__?: {
         advanceMinutes: (minutes: number) => GlobalWorldState | null;
         getWorldState: () => GlobalWorldState | null;
         saveNow: () => boolean;
+        discoverEvidence: (evidenceId: string, sourceTag?: string) => GlobalWorldState | null;
+        combineEvidence: (
+          clueA: string,
+          clueB: string
+        ) => { matched: boolean; messageRu: string; messageEn: string };
       };
     };
     win.__SILENT_FARM_WORLD_CTL__ = {
@@ -1834,11 +1880,22 @@ export default function App() {
         persistRun(appStateRef.current.sim);
         return true;
       },
+      discoverEvidence(evidenceId: string, sourceTag = 'runtime') {
+        const sess = worldSessionRef.current;
+        if (!sess) return null;
+        const res = sess.discoverEvidence(evidenceId, sourceTag);
+        setWorldState(res.world);
+        sceneBridgeRef.current?.setWorldState(res.world);
+        return res.world;
+      },
+      combineEvidence(clueA: string, clueB: string) {
+        return handleCombineEvidence(clueA, clueB);
+      },
     };
     return () => {
       delete win.__SILENT_FARM_WORLD_CTL__;
     };
-  }, [persistRun]);
+  }, [persistRun, handleCombineEvidence]);
 
   useEffect(() => {
     worldSessionRef.current?.saveMetaProgress(saveProgress);
@@ -2506,6 +2563,8 @@ export default function App() {
       {showDiary && (
         <DiaryModal
           sim={sim}
+          worldState={worldState}
+          onCombineEvidence={handleCombineEvidence}
           strings={strings}
           language={language}
           onClose={handleCloseDiary}
@@ -2600,6 +2659,7 @@ export default function App() {
         <EndingScreen
           ending={sim.ending}
           sim={sim}
+          worldState={worldState}
           strings={strings}
           onPlayAgain={handlePlayAgain}
           onOpenChapters={handleOpenChapters}

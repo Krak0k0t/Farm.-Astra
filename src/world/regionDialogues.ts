@@ -1,3 +1,4 @@
+import { ensureMysteryState } from './mysteryEngine';
 import { NPC_REGISTRY } from './npcRegistry';
 import type {
   GlobalWorldState,
@@ -41,6 +42,82 @@ export interface RegionDialogueResult {
  * responding dynamically to time of day, weather, season, Root Memory drift, and 5-axis relationships.
  */
 export function buildRegionNpcDialogue(
+  npcId: NpcId,
+  world: GlobalWorldState,
+  ru: boolean
+): RegionDialogueResult {
+  const base = buildBaseNpcDialogue(npcId, world, ru);
+  const rel = world.relationships[npcId];
+  const mystery = ensureMysteryState(world.mystery);
+  const lines = [...base.lines];
+
+  // Multi-axis relationship sensitivity (caution, secret, memory, warmth)
+  if (rel && rel.caution >= 65 && rel.trust < 55) {
+    lines.push(
+      ru
+        ? 'Собеседник на мгновение замолкает, приглядываясь к тебе: слишком многое в Долине держится на невысказанном.'
+        : 'They pause and study you cautiously—too much in the Valley rests on what goes unspoken.'
+    );
+  } else if (rel && rel.secret >= 50 && rel.memory >= 45) {
+    lines.push(
+      ru
+        ? '«Ты помнишь больше, чем положено приезжему… значит, земля действительно пустила тебя ближе остальных».'
+        : '"You remember more than any newcomer should… the soil really has let you closer than the rest."'
+    );
+  } else if (rel && rel.warmth >= 60 && rel.trust >= 45) {
+    lines.push(
+      ru
+        ? '«Если соберёшься спускаться глубже в Долину — знай, я на твоей стороне. Возьми с собой живое тепло».'
+        : '"If you decide to go deeper into the Valley, know I’m on your side. Carry living warmth with you."'
+    );
+  }
+
+  // Cross-region evidence synthesis reactivity
+  if (
+    mystery.unlockedSyntheses.includes('syn_1994_eleven_truth') &&
+    (npcId === 'ignat_gromov' || npcId === 'klavdia_streltsova' || npcId === 'nikolay_conductor' || npcId === 'marfa_kovalchuk')
+  ) {
+    lines.push(
+      ru
+        ? '«Ты сложил воедино кенотафы, лодки и ведомость 1994 года… Значит, теперь ты понимаешь, почему в Долине так боятся пяти вечера».'
+        : '"You pieced together the cenotaphs, the boats, and the 1994 manifest… Now you understand why this Valley fears five o’clock."'
+    );
+  }
+  if (
+    mystery.unlockedSyntheses.includes('syn_2016_mila_mask') &&
+    (npcId === 'mila' || npcId === 'polina_zhemchugova' || npcId === 'inna_steklova')
+  ) {
+    lines.push(
+      ru
+        ? '«Значит, ты знаешь и про двадцать пятую чашку кинцуги, и про тесёмочку… Больше не нужно притворяться, что трещин не было».'
+        : '"So you know about both the twenty-fifth kintsugi cup and the linen tie… There’s no need to pretend the cracks weren’t there."'
+    );
+  }
+  if (
+    mystery.unlockedSyntheses.includes('syn_1969_vera_and_seventh') &&
+    (npcId === 'ksenia_lednyova' || npcId === 'lev_solovyov' || npcId === 'vera_vesnova' || npcId === 'aunt_ro')
+  ) {
+    lines.push(
+      ru
+        ? '«Плёнка 1966 года, катушка 1986-го и Седьмая курица — всё это нити одного прощания ноября 1969 года».'
+        : '"The 1966 film reel, the 1986 tape, and the Seventh Hen—all threads of one November 1969 farewell."'
+    );
+  }
+  if (
+    mystery.unlockedSyntheses.includes('syn_karst_water_circuit') &&
+    (npcId === 'oksana_beregovaya' || npcId === 'aglaya_mokhovaya' || npcId === 'ksenia_lednyova')
+  ) {
+    lines.push(
+      ru
+        ? '«Твой вывод о едином карстовом контуре подтвердился: пруд Поляны, Зеркальное озеро и штольня № 4 дышат в унисон».'
+        : '"Your unified karst-circuit deduction holds: Quiet Meadow’s pond, Mirror Lake, and Shaft #4 breathe in unison."'
+    );
+  }
+
+  return { ...base, lines };
+}
+
+function buildBaseNpcDialogue(
   npcId: NpcId,
   world: GlobalWorldState,
   ru: boolean
@@ -639,6 +716,84 @@ export function buildRegionNpcDialogue(
         relationshipDelta: { trust: 18, warmth: 20, secret: 20 },
         unlockEventId: 'evt_gallery_solstice_core',
         unlockSecret: 'vera_1969_sisters_farewell',
+      };
+
+    case 'garr':
+      return {
+        speakerName,
+        lines: ru
+          ? ['Спицы в кармане, двадцать один ряд на примете — и целая Долина вокруг, в которой у каждой тишины есть своя дата.']
+          : ['Needles in pocket, twenty-one rows ahead—and a whole Valley where every silence carries a date.'],
+        relationshipDelta: { trust: 2, memory: 4 },
+      };
+
+    case 'mila':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              world.consequences.includes('mila_unmasked')
+                ? 'Без маски воздух на Поляне пахнет иначе — и трава, и воск, и твоя репа кажутся настоящими. Спасибо, что не отвернулся.'
+                : 'Улыбка держится на тонкой льняной тесёмочке, Гарр. Если доберёшься до гончарни Полины у озера — спроси её про двадцать пятую чашку.',
+            ]
+          : [
+              world.consequences.includes('mila_unmasked')
+                ? 'Without the mask the Meadow smells real—grass, beeswax, even your turnips. Thank you for staying.'
+                : 'This smile hangs on a thin linen tie, Garr. If you reach Polina’s kiln by the lake, ask about the twenty-fifth cup.',
+            ],
+        relationshipDelta: { trust: 12, warmth: 14, secret: 10 },
+      };
+
+    case 'pukhlya':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'По средам воск в сотах шепчет громче обычного. Я ходил проводником ещё в семьдесят восьмом с отцом Ксении — и знал, что под погребом Ро хранится не зло, а незавершённое прощание.',
+            ]
+          : [
+              'On Wednesdays the honeycomb whispers louder. I guided Ksenia’s father back in ’78—what lies beneath Ro’s cellar isn’t evil, only an unfinished goodbye.',
+            ],
+        relationshipDelta: { trust: 12, warmth: 10, secret: 12, memory: 8 },
+      };
+
+    case 'aunt_ro':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Милый… я никуда не уезжала. Просто спустилась в тепло под погребом, чтобы зима 1969 года больше никого не забрала. Если ты здесь с живым светом — значит, пора выходить на крыльцо.',
+            ]
+          : [
+              'Dear… I never left. I only went down into the cellar’s warmth so the winter of 1969 could take no one else. If you brought living light here, it is time to step back onto the porch.',
+            ],
+        relationshipDelta: { trust: 18, warmth: 20, memory: 20 },
+      };
+
+    case 'watcher':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Тень на кромке леса не преследует тебя — она ждёт, вернётся ли хоть один автобус после 17:00 или Долина сама разомкнёт круг.',
+            ]
+          : [
+              'The shadow at the treeline does not hunt you—it waits to see whether a single bus returns after 17:00 or whether the Valley breaks the circle itself.',
+            ],
+        relationshipDelta: { trust: 8, secret: 16, memory: 12 },
+      };
+
+    case 'seventh_hen':
+      return {
+        speakerName,
+        lines: ru
+          ? [
+              'Седьмая курица склоняет голову — на кончиках её перьев мерцает сине-серебристая пряжа зимнего шарфа 1969 года.',
+            ]
+          : [
+              'The Seventh Hen tilts her head—at the tips of her feathers glints the silver-blue wool of a 1969 winter scarf.',
+            ],
+        relationshipDelta: { trust: 10, warmth: 14, memory: 12 },
       };
 
     default:

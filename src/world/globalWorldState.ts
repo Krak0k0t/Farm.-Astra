@@ -27,6 +27,7 @@ import {
 import { createAllInitialNpcStates } from './npcRegistry';
 import { createAllInitialRelationships } from './relationshipEngine';
 import { createAllInitialEventProgress } from './eventEngine';
+import { createInitialMysteryState } from './mysteryEngine';
 
 export interface WorldStateInitProviders {
   npcs?: Record<NpcId, NpcPersistentState>;
@@ -73,6 +74,7 @@ export function createInitialGlobalWorldState(
       hasBoat: false,
       hasWarmClothing: false,
     },
+    mystery: createInitialMysteryState(),
     activeCampaign: 'main',
     ending: null,
   };
