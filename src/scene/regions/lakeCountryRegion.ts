@@ -4,6 +4,16 @@ import { resolveNpcScheduleSlot } from '../../world/npcRegistry';
 import type { GlobalWorldState } from '../../world/types';
 import type { RegionLoadContext } from '../../world/worldStreaming';
 import { sharedTextureCache } from '../texturePipeline';
+import { getLakeDiscoveryState, getRuralLifeState } from '../../world/verticalSlicesEngine';
+import {
+  createFbmRockGeometry,
+  createProceduralAcousticBuoy,
+  createProceduralClinkerSkiff,
+  createProceduralStoneOfSilenceMonolith,
+  createProceduralTimberBuilding,
+  getProceduralMaterialPack,
+  type AcousticBuoyRig,
+} from '../procedural3d';
 import { populateRegionValleyFoliage } from './regionFoliage';
 import {
   buildRegionNpcActor,
@@ -198,60 +208,21 @@ function createLakeBuilding(
   withPilings = false
 ): THREE.Group {
   const y = Math.max(0.25, getLakeCountryTerrainHeight(x, z));
-  const grp = new THREE.Group();
+  const grp = createProceduralTimberBuilding({
+    w,
+    h,
+    d,
+    wallHex: wallColor,
+    roofHex: roofColor,
+    trimHex: 0x4a3b2e,
+    windowHex: 0xffdf99,
+    style: 'lake_boatyard',
+    hasChimney: !withPilings,
+    hasPorch: true,
+    withPilings,
+  });
   grp.position.set(x, y, z);
   grp.rotation.y = rotY;
-
-  const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.84 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2e, roughness: 0.9 });
-  const winMat = new THREE.MeshStandardMaterial({
-    color: 0xffdf99,
-    emissive: 0xffa73d,
-    emissiveIntensity: 0.48,
-    roughness: 0.35,
-  });
-
-  if (withPilings) {
-    const pilingGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.8, 7);
-    for (const px of [-w * 0.42, 0, w * 0.42]) {
-      for (const pz of [-d * 0.42, d * 0.42]) {
-        const pile = new THREE.Mesh(pilingGeo, trimMat);
-        pile.position.set(px, -0.65, pz);
-        grp.add(pile);
-      }
-    }
-  } else {
-    const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.35, 0.55, d + 0.35),
-      new THREE.MeshStandardMaterial({ color: 0x7a7e7b, roughness: 0.94 })
-    );
-    plinth.position.y = 0.25;
-    grp.add(plinth);
-  }
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-  body.position.y = 0.45 + h * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  grp.add(body);
-
-  const roofH = Math.max(1.4, w * 0.3);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) * 0.58, roofH, 4), roofMat);
-  roof.position.y = 0.45 + h + roofH * 0.48;
-  roof.rotation.y = Math.PI / 4;
-  roof.castShadow = true;
-  grp.add(roof);
-
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.0, 0.12), trimMat);
-  door.position.set(0, 1.45, d * 0.5 + 0.03);
-  grp.add(door);
-
-  for (const sx of [-w * 0.28, w * 0.28]) {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.1), winMat);
-    win.position.set(sx, 0.45 + h * 0.58, d * 0.5 + 0.03);
-    grp.add(win);
-  }
 
   const radX = (Math.abs(Math.cos(rotY)) * w + Math.abs(Math.sin(rotY)) * d) * 0.5 + 0.35;
   const radZ = (Math.abs(Math.sin(rotY)) * w + Math.abs(Math.cos(rotY)) * d) * 0.5 + 0.35;
@@ -289,20 +260,8 @@ function createWoodenPier(
   return grp;
 }
 
-function createRowboatMesh(woodMat: THREE.Material, accentMat: THREE.Material): THREE.Group {
-  const boat = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.46, 3.6), woodMat);
-  hull.position.y = 0.22;
-  boat.add(hull);
-  const bow = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.15, 4), woodMat);
-  bow.rotation.x = Math.PI / 2;
-  bow.rotation.z = Math.PI / 4;
-  bow.position.set(0, 0.24, 2.25);
-  boat.add(bow);
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.08, 0.32), accentMat);
-  bench.position.set(0, 0.42, 0.1);
-  boat.add(bench);
-  return boat;
+function createRowboatMesh(_woodMat: THREE.Material, _accentMat: THREE.Material, withWatchGlint = false): THREE.Group {
+  return createProceduralClinkerSkiff(withWatchGlint);
 }
 
 /**
@@ -400,25 +359,23 @@ export async function createLakeCountryRegion(
   iceVeinMesh.position.set(290, -0.18, 18);
   root.add(iceVeinMesh);
 
-  // Shared materials for docks & settlements
-  const larchWoodMat = new THREE.MeshStandardMaterial({ color: 0x6b5c4d, roughness: 0.9 });
-  const tarredBoatMat = new THREE.MeshStandardMaterial({ color: 0x382b22, roughness: 0.78 });
-  const limestoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa09a, roughness: 0.92 });
-  const kilnGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xff8c3a,
-    emissive: 0xff6b1a,
-    emissiveIntensity: 1.4,
-    roughness: 0.4,
-  });
+  // Shared materials for docks & settlements (backed by procedural PBR pack)
+  const pbr = getProceduralMaterialPack();
+  const larchWoodMat = pbr.darkTimber;
+  const tarredBoatMat = pbr.darkTimber;
+  const limestoneMat = pbr.carvedStone;
+  const kilnGlowMat = pbr.glowingAmber;
 
   // 3. Four Canonical Shore Settlements
   // (A) Vodov's Boatyard & Ferry Dock (135, 32)
-  root.add(createLakeBuilding(135, 32, 8.6, 3.8, 6.2, Math.PI * 0.45, 0x6f6457, 0x3d3b3a, boxColliders, true));
+  root.add(createLakeBuilding(135, 32, 8.6, 3.8, 6.2, Math.PI * 0.45, 0x8f7f6e, 0x4b4744, boxColliders, true));
   root.add(createWoodenPier(141, 28, 16, 2.8, Math.PI * 0.48, larchWoodMat));
-  const dockedBoat = createRowboatMesh(tarredBoatMat, larchWoodMat);
+  // Phantom 17:00 Clinker Skiff (moored at Vodov's pier, glides on its own toward Stone of Silence during 17:00 Stillness!)
+  const dockedBoat = createRowboatMesh(tarredBoatMat, larchWoodMat, true);
   dockedBoat.position.set(150, 0.02, 24.5);
   dockedBoat.rotation.y = Math.PI * 0.35;
   root.add(dockedBoat);
+  let phantomSkiffGlideT = 0;
 
   // Vodov's Beacon Lantern Post (140, 30)
   const beaconGroup = new THREE.Group();
@@ -502,29 +459,87 @@ export async function createLakeCountryRegion(
   );
   root.add(ferryCable);
 
-  // Stone of Silence monolith (395, -20) & moored skiff
-  const silenceMonolith = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 0), limestoneMat);
-  silenceMonolith.scale.set(1.0, 1.75, 0.85);
-  silenceMonolith.position.set(395, getLakeCountryTerrainHeight(395, -20) + 2.4, -20);
-  root.add(silenceMonolith);
+  // Stone of Silence FBM Basalt Monolith, Copper Acoustic Basin & Submerged Karst Rings (395, -20)
+  const silenceRig = createProceduralStoneOfSilenceMonolith();
+  silenceRig.group.position.set(395, getLakeCountryTerrainHeight(395, -20), -20);
+  root.add(silenceRig.group);
   circleColliders.push({ x: 395, z: -20, r: 3.4 });
   const silenceBoat = createRowboatMesh(tarredBoatMat, larchWoodMat);
   silenceBoat.position.set(383, 0.02, -17);
   silenceBoat.rotation.y = -Math.PI * 0.2;
   root.add(silenceBoat);
 
-  // Karst Grotto limestone arch (465, 38)
+  // Watcher's Distant Misty Silhouette on the far ledge of the Stone of Silence (only during rare 17:00 Stillness!)
+  const watcherMistMat = new THREE.MeshStandardMaterial({
+    color: 0x161b24,
+    roughness: 0.92,
+    transparent: true,
+    opacity: 0.0,
+  });
+  const watcherGroup = new THREE.Group();
+  watcherGroup.position.set(400.5, getLakeCountryTerrainHeight(400.5, -23.5), -23.5);
+  watcherGroup.visible = false;
+  const cloakPts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.46, 0.0),
+    new THREE.Vector2(0.38, 0.9),
+    new THREE.Vector2(0.34, 1.55),
+    new THREE.Vector2(0.18, 1.72),
+    new THREE.Vector2(0.0, 1.78),
+  ];
+  const watcherCloak = new THREE.Mesh(new THREE.LatheGeometry(cloakPts, 14), watcherMistMat);
+  const hatPts = [
+    new THREE.Vector2(0.0, 1.88),
+    new THREE.Vector2(0.36, 1.86),
+    new THREE.Vector2(0.16, 1.92),
+    new THREE.Vector2(0.14, 2.06),
+    new THREE.Vector2(0.0, 2.08),
+  ];
+  const watcherHat = new THREE.Mesh(new THREE.LatheGeometry(hatPts, 14), watcherMistMat);
+  watcherGroup.add(watcherCloak, watcherHat);
+  root.add(watcherGroup);
+
+  // Vertical Slice B: Three Shoreline Acoustic Resonance Buoys pointing across Mirror Lake toward (395, -20)
+  const buoyPlacement = [
+    { id: 'buoy_vodov' as const, x: 155, z: 22, seed: 4401 },
+    { id: 'buoy_danila' as const, x: 342, z: 134, seed: 4402 },
+    { id: 'buoy_oksana' as const, x: 328, z: -72, seed: 4403 },
+  ];
+  const buoyRigs: Record<'buoy_vodov' | 'buoy_danila' | 'buoy_oksana', AcousticBuoyRig> = {} as Record<
+    'buoy_vodov' | 'buoy_danila' | 'buoy_oksana',
+    AcousticBuoyRig
+  >;
+  for (const bp of buoyPlacement) {
+    const rig = createProceduralAcousticBuoy(bp.seed);
+    const by = Math.max(0.25, getLakeCountryTerrainHeight(bp.x, bp.z));
+    rig.group.position.set(bp.x, by, bp.z);
+    // Aim directional resonance shimmer beam straight toward Stone of Silence (395, -20)
+    const dx = 395 - bp.x;
+    const dz = -20 - bp.z;
+    const dist = Math.hypot(dx, dz);
+    rig.beamMesh.rotation.y = Math.atan2(dx, dz);
+    rig.beamMesh.scale.set(1, 1, dist);
+    root.add(rig.group);
+    buoyRigs[bp.id] = rig;
+    circleColliders.push({ x: bp.x, z: bp.z, r: 0.9 });
+  }
+
+  // Karst Grotto FBM limestone arch & flanking boulders (465, 38)
   const grottoGroup = new THREE.Group();
   grottoGroup.position.set(465, 0.2, 38);
-  const grottoArch = new THREE.Mesh(new THREE.TorusGeometry(4.2, 1.35, 8, 16, Math.PI), limestoneMat);
+  const grottoArch = new THREE.Mesh(new THREE.TorusGeometry(4.2, 1.35, 10, 20, Math.PI), limestoneMat);
   grottoArch.rotation.y = Math.PI / 2;
   grottoArch.position.y = 0.6;
+  const grottoBoulderL = new THREE.Mesh(createFbmRockGeometry(2.2, 3, 4461, [1.1, 1.3, 1.0]), limestoneMat);
+  grottoBoulderL.position.set(0.2, 1.2, -4.1);
+  const grottoBoulderR = new THREE.Mesh(createFbmRockGeometry(2.1, 3, 4462, [1.15, 1.2, 1.05]), limestoneMat);
+  grottoBoulderR.position.set(0.2, 1.1, 4.1);
   const grottoGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(1.1, 10, 8),
+    createFbmRockGeometry(1.1, 2, 4463, [1.0, 1.1, 1.0]),
     new THREE.MeshBasicMaterial({ color: 0xe8a848, transparent: true, opacity: 0.55 })
   );
   grottoGlow.position.set(2.2, 1.4, 0);
-  grottoGroup.add(grottoArch, grottoGlow);
+  grottoGroup.add(grottoArch, grottoBoulderL, grottoBoulderR, grottoGlow);
   root.add(grottoGroup);
 
   // 5. Instanced Lakeside Trees (Alders & Pines), Shoreline Reeds, and Boulders (keeping draw calls low!)
@@ -747,7 +762,85 @@ export async function createLakeCountryRegion(
     },
     getInteractables(world) {
       const collected = world.regions.R04_LAKE_COUNTRY.discoveredCollections.col_lake_relics ?? [];
+      const lakeSlice = getLakeDiscoveryState(world);
+      const canCrossToSilence =
+        world.inventory.hasBoat ||
+        world.time.season === 'winter' ||
+        lakeSlice.alignedCount >= 2 ||
+        lakeSlice.stillness1700Active;
       const items: RegionInteractable[] = [
+        {
+          id: 'poi_buoy_vodov',
+          kind: 'poi',
+          labelRu: `Акустический буёк Водова (${lakeSlice.buoyAligned.buoy_vodov ? 'в унисоне ★' : 'настроить тон'})`,
+          labelEn: `Vodov’s Acoustic Buoy (${lakeSlice.buoyAligned.buoy_vodov ? 'aligned ★' : 'tune pitch'})`,
+          x: 155,
+          y: Math.max(0.25, getLakeCountryTerrainHeight(155, 22)),
+          z: 22,
+          radius: 4.2,
+        },
+        {
+          id: 'poi_buoy_danila',
+          kind: 'poi',
+          labelRu: `Акустический буёк Данилы (${lakeSlice.buoyAligned.buoy_danila ? 'в унисоне ★' : 'настроить тон'})`,
+          labelEn: `Danila’s Acoustic Buoy (${lakeSlice.buoyAligned.buoy_danila ? 'aligned ★' : 'tune pitch'})`,
+          x: 342,
+          y: Math.max(0.25, getLakeCountryTerrainHeight(342, 134)),
+          z: 134,
+          radius: 4.2,
+        },
+        {
+          id: 'poi_buoy_oksana',
+          kind: 'poi',
+          labelRu: `Акустический буёк Оксаны (${lakeSlice.buoyAligned.buoy_oksana ? 'в унисоне ★' : 'настроить тон'})`,
+          labelEn: `Oksana’s Acoustic Buoy (${lakeSlice.buoyAligned.buoy_oksana ? 'aligned ★' : 'tune pitch'})`,
+          x: 328,
+          y: Math.max(0.25, getLakeCountryTerrainHeight(328, -72)),
+          z: -72,
+          radius: 4.2,
+        },
+        {
+          id: 'poi_phantom_skiff_1700',
+          kind: 'secret',
+          labelRu: 'Осмотреть пустую клинкерную лодку (сухие вёсла)',
+          labelEn: 'Inspect Empty Clinker Skiff (Dry Oars)',
+          x: 150,
+          y: 0.45,
+          z: 24.5,
+          radius: 4.2,
+        },
+        {
+          id: 'boat_yard_to_silence_echo',
+          kind: 'poi',
+          labelRu: lakeSlice.stillness1700Active
+            ? 'Переправиться в тишине → Камень Тишины'
+            : 'Лодка → Камень Тишины',
+          labelEn: lakeSlice.stillness1700Active
+            ? 'Cross in Stillness → Stone of Silence'
+            : 'Skiff → Stone of Silence',
+          x: 152,
+          y: 0.45,
+          z: 28,
+          radius: 4.2,
+          localTravelTarget: {
+            x: 388,
+            z: -16,
+            yaw: Math.PI * 0.35,
+            requiresBoat: !canCrossToSilence,
+            bannerRu: lakeSlice.stillness1700Active
+              ? 'Тишина 17:00 · Камень Тишины'
+              : 'Переправа → Камень Тишины',
+            bannerEn: lakeSlice.stillness1700Active
+              ? '17:00 Stillness · Stone of Silence'
+              : 'Crossing → Stone of Silence',
+            lockedRu: [
+              'Настрой хотя бы два береговых акустических буйка (или получи лодку у Водова), чтобы пойти к Камню Тишины.',
+            ],
+            lockedEn: [
+              'Tune at least two shoreline acoustic buoys (or earn Vodov’s rowboat) before crossing to the Stone of Silence.',
+            ],
+          },
+        },
         {
           id: 'tp_lake_to_meadow',
           kind: 'transition',
@@ -1093,38 +1186,108 @@ export async function createLakeCountryRegion(
       lakeFoliage.update(elapsed);
       currentSeason = uCtx.world.time.season;
       const collected = uCtx.world.regions.R04_LAKE_COUNTRY.discoveredCollections.col_lake_relics ?? [];
+      const lakeSlice = getLakeDiscoveryState(uCtx.world);
+      const ruralSlice = getRuralLifeState(uCtx.world);
+      const stillness = lakeSlice.stillness1700Active;
 
-      // Seasonal water surface adaptation
-      if (currentSeason === 'winter') {
+      // Seasonal water surface adaptation + dramatic dark-glass shift during 17:00 Stillness!
+      if (stillness) {
+        waterMesh.position.y = -0.04;
+        waterMat.color.setHex(0x13222b);
+        waterMat.roughness = 0.05;
+        waterMat.metalness = 0.38;
+        waterMat.opacity = 0.94;
+        iceVeinMat.opacity = 0.55 + Math.sin(elapsed * 1.1) * 0.14;
+      } else if (currentSeason === 'winter') {
         waterMesh.position.y = 0.04;
         waterMat.color.setHex(0x88b4c9);
         waterMat.roughness = 0.08;
+        waterMat.metalness = 0.22;
         waterMat.opacity = 0.92;
         iceVeinMat.opacity = 0.35 + Math.sin(elapsed * 1.4) * 0.12;
       } else if (currentSeason === 'spring') {
         waterMesh.position.y = 0.32 + Math.sin(elapsed * 0.9) * 0.03;
         waterMat.color.setHex(0x3a7c96);
         waterMat.roughness = 0.16;
+        waterMat.metalness = 0.22;
         waterMat.opacity = 0.88;
         iceVeinMat.opacity = 0;
       } else if (currentSeason === 'autumn') {
         waterMesh.position.y = -0.35 + Math.sin(elapsed * 0.7) * 0.02;
         waterMat.color.setHex(0x2e5e73);
         waterMat.roughness = 0.14;
+        waterMat.metalness = 0.22;
         waterMat.opacity = 0.86;
         iceVeinMat.opacity = 0;
       } else {
         waterMesh.position.y = 0.0 + Math.sin(elapsed * 0.8) * 0.025;
         waterMat.color.setHex(0x3b768f);
         waterMat.roughness = 0.13;
+        waterMat.metalness = 0.22;
         waterMat.opacity = 0.88;
         iceVeinMat.opacity = 0;
       }
 
-      // Spin Oksana's anemometer & gentle bob for docked rowboat and collectible relics
-      anemometerPivot.rotation.y += dt * (2.2 + (uCtx.world.weather === 'rain' ? 2.4 : 0));
-      dockedBoat.position.y = waterMesh.position.y + 0.02 + Math.sin(elapsed * 1.6) * 0.04;
-      dockedBoat.rotation.z = Math.sin(elapsed * 1.3) * 0.03;
+      // Spin Oksana's anemometer (stops dead still during 17:00 Stillness!)
+      if (!stillness) {
+        anemometerPivot.rotation.y += dt * (2.2 + (uCtx.world.weather === 'rain' ? 2.4 : 0));
+      }
+
+      // Animate Phantom 17:00 Skiff gliding autonomously toward the Stone of Silence during 17:00 Stillness!
+      const targetGlide = stillness ? 1 : 0;
+      phantomSkiffGlideT += (targetGlide - phantomSkiffGlideT) * Math.min(1, dt * 0.35);
+      dockedBoat.position.x = THREE.MathUtils.lerp(150, 376, phantomSkiffGlideT);
+      dockedBoat.position.z = THREE.MathUtils.lerp(24.5, -16, phantomSkiffGlideT);
+      dockedBoat.position.y =
+        waterMesh.position.y + 0.02 + Math.sin(elapsed * (stillness ? 0.55 : 1.6)) * (stillness ? 0.012 : 0.04);
+      dockedBoat.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.35, Math.PI * 0.58, phantomSkiffGlideT);
+      dockedBoat.rotation.z = Math.sin(elapsed * 1.3) * (stillness ? 0.008 : 0.03);
+
+      // Update the 3 Shoreline Acoustic Buoys (vane pitch rotation, amber lock ring & directional lake beam!)
+      for (const bId of ['buoy_vodov', 'buoy_danila', 'buoy_oksana'] as const) {
+        const rig = buoyRigs[bId];
+        const pitch = lakeSlice.buoyPitches[bId];
+        const aligned = lakeSlice.buoyAligned[bId];
+        rig.vanePivot.rotation.y = pitch * (Math.PI * 0.65) + Math.sin(elapsed * (stillness ? 0.3 : 1.2)) * 0.04;
+        rig.bellMesh.rotation.z = Math.sin(elapsed * (aligned ? 3.2 : 1.1)) * (aligned ? 0.09 : 0.025);
+        if (aligned) {
+          rig.ringMat.color.setHex(0xffcf72);
+          rig.ringMat.emissive.setHex(0xffa438);
+          rig.ringMat.emissiveIntensity = 1.45 + Math.sin(elapsed * 3.2) * 0.35;
+          rig.beamMat.opacity = stillness ? 0.48 : ruralSlice.amberLanternCharged ? 0.34 : 0.22;
+        } else {
+          rig.ringMat.color.setHex(ruralSlice.amberLanternCharged ? 0xd9c28a : 0x76b8c9);
+          rig.ringMat.emissive.setHex(ruralSlice.amberLanternCharged ? 0x9c7b38 : 0x366c82);
+          rig.ringMat.emissiveIntensity = ruralSlice.amberLanternCharged ? 0.85 : 0.45;
+          rig.beamMat.opacity = 0;
+        }
+      }
+
+      // Stone of Silence submerged karst rings & distant Watcher silhouette during rare 17:00 Stillness
+      silenceRig.karstRingMat.opacity = stillness
+        ? 0.58 + Math.sin(elapsed * 1.6) * 0.16
+        : lakeSlice.alignedCount > 0
+          ? 0.14 + lakeSlice.alignedCount * 0.08
+          : 0.05;
+      silenceRig.chimeBowlMat.emissiveIntensity = stillness
+        ? 1.5 + Math.sin(elapsed * 2.4) * 0.35
+        : lakeSlice.stoneResolution === 'warmth_answered'
+          ? 0.95
+          : 0.32;
+      for (let kr = 0; kr < silenceRig.karstRings.length; kr++) {
+        const ring = silenceRig.karstRings[kr];
+        const pulse = 1 + Math.sin(elapsed * 1.35 - kr * 0.9) * 0.06;
+        ring.scale.set(pulse, pulse, 1);
+      }
+
+      // Watcher silhouette stands motionless at mist edge during 17:00 Stillness and fades quietly if approached
+      watcherGroup.visible = stillness;
+      if (stillness) {
+        const distToWatcher = Math.hypot(uCtx.playerX - watcherGroup.position.x, uCtx.playerZ - watcherGroup.position.z);
+        const fade = THREE.MathUtils.clamp((distToWatcher - 10) / 14, 0, 0.78);
+        watcherMistMat.opacity = fade;
+        watcherGroup.lookAt(uCtx.playerX, watcherGroup.position.y, uCtx.playerZ);
+      }
 
       for (const [itemId, mesh] of relicMeshes) {
         const gone = collected.includes(itemId);
@@ -1154,6 +1317,18 @@ export async function createLakeCountryRegion(
       }
     },
     getAtmosphere(world) {
+      if (getLakeDiscoveryState(world).stillness1700Active) {
+        return {
+          skyColorHex: 0x263240,
+          zenithColorHex: 0x121924,
+          fogColorHex: 0x2c3844,
+          fogDensity: 0.0086,
+          sunIntensity: 0.42,
+          ambientIntensity: 0.5,
+          sunTintHex: 0xe6a86a,
+          warmLanternStrength: 2.15,
+        };
+      }
       return computeRegionTimeAtmosphere(world, {
         daySkyHex: 0xa9cde6,
         dayZenithHex: 0x6291ba,
